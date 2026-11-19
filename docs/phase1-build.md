@@ -136,9 +136,9 @@ libvirt's built-in snapshots work on the OPNsense VM (`opnsense-gui-configured`)
 
 **KVM warning in virt-manager: "KVM is not available"**
 
-- **Symptom:** warning on the New VM screen; `/dev/kvm` didn't exist.
-- **Diagnosis:** `lsmod | grep kvm` returned nothing, so the AMD KVM module wasn't loaded even though the CPU supported virtualization.
-- **Fix:** `sudo modprobe kvm_amd`. It happened again after a reboot, so I made it permanent with `echo kvm_amd | sudo tee /etc/modules-load.d/kvm.conf`.
+- **Symptom:** warning on the New VM screen after reboots; `/dev/kvm` didn't exist.
+- **Diagnosis:** `lsmod | grep kvm` returned nothing, so the AMD KVM module wasn't loaded even though the CPU supported virtualization. A manual `modprobe kvm_amd` always worked, which ruled out the BIOS (SVM was enabled). Adding `kvm_amd` to `/etc/modules-load.d/kvm.conf` didn't help, and `grep -rn kvm /etc/modprobe.d` found the cause: a `blacklist-kvm.conf` file blacklisting both `kvm` and `kvm_amd`.
+- **Fix:** renamed the file to `blacklist-kvm.conf.disabled`, ran `sudo update-initramfs -u`, and rebooted. After the reboot, `lsmod | grep kvm` showed `kvm_amd` and `kvm`, and `/dev/kvm` existed, without a manual `modprobe`.
 
 **"Emulator might not have search permissions" when loading the ISO**
 
