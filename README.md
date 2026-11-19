@@ -34,7 +34,7 @@ A hands-on lab where I build a small business network, harden it, attack it, and
 
 ## Key Findings
 
-[Fill in at the end: 3-5 bullet points, e.g. "Password spray went undetected until I tuned a Wazuh rule" or "Hardening reduced Lynis findings from X to Y."]
+[Fill in at the end:  bullet points, e.g. "Password spray went undetected until I tuned a Wazuh rule" or "Hardening reduced Lynis findings"]
 
 ## Skills Demonstrated
 
@@ -48,7 +48,7 @@ KVM/virt-manager, OPNsense, Windows Server, Ubuntu, Kali Linux, Nmap, Wireshark,
 
 ## What I Learned / Challenges
 
-[Fill in at the end: what was hard, what broke, what you'd do differently.]
+[Fill in at the end: what was hard, what broke, what I'd do differently.]
 
 ## Disclaimer
 
