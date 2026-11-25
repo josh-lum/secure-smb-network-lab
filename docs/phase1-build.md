@@ -186,6 +186,12 @@ libvirt's built-in snapshots work on the OPNsense VM (`opnsense-gui-configured`)
 - **Cause:** same default-deny behavior.
 - **Fix:** added a scoped ICMP rule on OPT1. Replies confirmed the rule worked, and showed that default-deny was doing its job before it.
 
+**`apt install apache2` failed with 404 errors on the DMZ host**
+
+- **Symptom:** downloads from `security.ubuntu.com` returned "404 Not Found", while `archive.ubuntu.com` downloads worked.
+- **Cause:** the package index was out of date, so apt requested package versions that had since been replaced. The firewall rules were not the problem: DNS and HTTP were already passing.
+- **Fix:** ran `sudo apt update`, then reran the install. It pulled newer package versions and succeeded.
+
 ## Result and takeaway
 
 [Write 3-4 sentences once the phase is done: what you built, what you verified, and what you'd do differently. Mention why isolated networks with no host IP matter for a lab that will run attacks.]
