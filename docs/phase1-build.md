@@ -1,220 +1,209 @@
-# Phase 1: Build the Network
+Phase1 build
+ · MD
+Phase 1: Build the Segmented Network
 
-**Security+ objectives:** 3.1 (architecture models), 3.2 (secure enterprise infrastructure)
-**Goal:** Build a segmented small business network on a single host, with a firewall controlling traffic between zones.
+Goal: Build a small-business network on one laptop with three isolated zones (LAN, DMZ, Attacker) separated by a firewall, then prove the segmentation works with evidence.
 
-## Environment
+Security+ (SY0-701) objectives practiced: 1.2 (least privilege, zero trust concepts), 3.2 (network segmentation, screened subnet, ACLs), 4.5 (modifying firewall rules and access controls)
 
-- **Host:** Framework 16 laptop, Ubuntu, 32 GB RAM, 1 TB NVMe, AMD-V enabled
-- **Hypervisor:** KVM/QEMU with libvirt and virt-manager
-- **Firewall:** OPNsense 26.7
+Progress
+[x] Virtualization stack installed (KVM, libvirt, virt-manager)
+[x] Isolated networks created (lan, dmz, attacker)
+[x] OPNsense firewall installed and reachable from the LAN
+[x] Windows Server, Ubuntu web server and Kali VMs built and addressed
+[x] Firewall rules written
+[x] Segmentation tests run, with log evidence
+Lab inventory
+VM	OS	Zone	IP	Role	Size
+opnsense	OPNsense 26.7	All zones	WAN 192.168.122.93, LAN 10.0.10.1, DMZ 10.0.20.1, Attacker 10.0.30.1	Firewall and router	2 vCPU, 2 GB RAM, 20 GB disk
+winserver-dc	Windows Server 2025	LAN	10.0.10.178 (DHCP)	Future domain controller (not promoted yet)	4 vCPU [confirm], 4 GB RAM, 50 GB disk
+ubuntu-web	Ubuntu Server 26.04.1 LTS	DMZ	10.0.20.10 (static)	Apache web server	[vCPU], [RAM], [disk]
+kali-attacker	Kali Linux 2026.3	Attacker	10.0.30.10 (static)	Attack and test machine	[vCPU], [RAM], [disk]
 
-## Progress
+Host: Framework 16 laptop running Ubuntu, with KVM/QEMU, libvirt and virt-manager.
 
-- [x] Install KVM and virt-manager
-- [x] Create isolated virtual networks (lan, dmz, attacker)
-- [x] Build OPNsense firewall VM
-- [x] Assign interfaces and set IP addresses
-- [x] Build Windows Server on `lan` (Active Directory comes in Phase 2)
-- [x] Build Ubuntu web server on `dmz`
-- [x] Build Kali Linux on `attacker`
-- [ ] Write and test firewall rules
+Network layout
+HTTP/HTTPS only
+blocked
+blocked
+Internet via libvirt NAT192.168.122.0/24
+OPNsense firewallWAN .93 / LAN .1 / DMZ .1 /Attacker .1
+LAN 10.0.10.0/24winserver-dc 10.0.10.178
+DMZ 10.0.20.0/24ubuntu-web 10.0.20.10
+Attacker 10.0.30.0/24kali-attacker 10.0.30.10
 
-## Lab inventory
+Network diagram
 
-| VM | OS | Network | Address | Role |
-|---|---|---|---|---|
-| opnsense | OPNsense 26.7 | default, lan, dmz, attacker | 10.0.10.1, 10.0.20.1, 10.0.30.1 | Firewall and router |
-| winserver-dc | Windows Server 2025 Standard (Desktop Experience) | lan | 10.0.10.178 (DHCP) | Future domain controller |
-| ubuntu-web | Ubuntu Server 26.04.1 LTS | dmz | 10.0.20.10 (static) | Web server for DVWA |
-| kali-attacker | Kali Linux 2026.3 | attacker | 10.0.30.10 (static) | Attacker |
+1. Virtualization stack
 
-## What I did
+Installed KVM, libvirt and virt-manager on the Ubuntu host. Virtual disks are thin-provisioned qcow2 files, and ISOs and disks live in /var/lib/libvirt/images/.
 
-### 1. Install the virtualization stack
+Virtual networks Isolated virtual networks created in libvirt.
 
-```
-sudo apt install qemu-kvm libvirt-daemon-system libvirt-clients virt-manager bridge-utils
-sudo usermod -aG libvirt,kvm $USER
-```
+2. Isolated networks
 
-Verified with `virsh list --all`.
+Each zone is an isolated layer-2 libvirt network with no host IP and no DHCP, so the host cannot route traffic between zones. Only the firewall can.
 
-### 2. Create isolated networks
+bash
+export LIBVIRT_DEFAULT_URI=qemu:///system
+for n in lan dmz attacker; do
+  printf "<network>\n  <name>%s</name>\n  <bridge name='virbr-%s' stp='on' delay='0'/>\n</network>\n" $n $n > /tmp/$n.xml
+  virsh net-define /tmp/$n.xml
+  virsh net-start $n
+  virsh net-autostart $n
+done
+Network	Subnet	Purpose
+default	192.168.122.0/24	NAT to the internet (firewall WAN)
+lan	10.0.10.0/24	Internal business systems
+dmz	10.0.20.0/24	Public-facing servers (screened subnet)
+attacker	10.0.30.0/24	Attack machine, treated as hostile
+3. Firewall VM
 
-Defined three layer-2 networks with no host IP and no DHCP, so the firewall controls all routing between them.
+OPNsense has four virtio NICs, one per network: default (WAN), lan, dmz and attacker. Interfaces and IPs were assigned from the console menu, then the web GUI was reached from the Windows server on the LAN.
 
-| Network | Subnet | Purpose |
-|---|---|---|
-| lan | 10.0.10.0/24 | Internal office systems |
-| dmz | 10.0.20.0/24 | Public-facing web server |
-| attacker | 10.0.30.0/24 | Kali, outside the trusted zones |
+OPNsense NICs OPNsense console menu OPNsense dashboard
 
-![Virtual networks](../screenshots/phase1-networks.png)
-*Output of `virsh net-list --all` showing all networks active with autostart enabled.*
+A snapshot named opnsense-gui-configured was taken once the GUI worked.
 
-### 3. Build the firewall VM
+4. Remaining VMs
+Windows Server 2025 needed the VirtIO storage driver (viostor) during setup and the VirtIO guest tools afterward to get a network adapter. It is UEFI, so it is backed up with a disk copy, not a libvirt snapshot.
+Ubuntu Server 26.04.1 was installed with the standard server profile, static IP 10.0.20.10, then Apache.
+Kali 2026.3 was installed with static IP 10.0.30.10.
 
-- OPNsense with 4 virtio NICs, in this order: default (WAN/NAT), lan, dmz, attacker
-- 2 vCPUs, 2 GB RAM, 20 GB disk, UFS install
-- NIC order matters, because it decides which interface name (vtnet0 to vtnet3) each network gets
+Windows server network config The server received 10.0.10.178 from the firewall's LAN DHCP.
 
-![OPNsense VM NICs](../screenshots/phase1-opnsense-nics.png)
-*`virsh domiflist opnsense` showing four virtio NICs attached to default, lan, dmz, and attacker.*
+5. Firewall rules
 
-### 4. Assign interfaces and IPs
+OPNsense evaluates rules per ingress interface, top to bottom, first match wins. Optional interfaces (DMZ and Attacker) are default deny, so anything not explicitly allowed is dropped.
 
-| Interface | NIC | Network | IP |
-|---|---|---|---|
-| WAN | vtnet0 | default (NAT) | DHCP, 192.168.122.93 |
-| LAN | vtnet1 | lan | 10.0.10.1/24 |
-| OPT1 (DMZ) | vtnet2 | dmz | 10.0.20.1/24 |
-| OPT2 (Attacker) | vtnet3 | attacker | 10.0.30.1/24 |
+OPT1 (DMZ)
+#	Action	Protocol	Destination	Description	Evidence
+1	Block (log)	any	LAN net	DMZ to LAN blocked (no pivoting)	phase1-opnsense-log-dmz-blocked.png, phase1-ubuntu-dmz-tests.png
+2	Pass	TCP/UDP	This Firewall, port 53	DMZ DNS to firewall	Package index and name lookups worked (phase1-ubuntu-apt-apache.png)
+3	Pass	TCP	Not 10.0.0.0/8, port 80	DMZ outbound HTTP	apt install apache2 succeeded
+4	Pass	TCP	Not 10.0.0.0/8, port 443	DMZ outbound HTTPS to internet	curl -sI https://www.ubuntu.com returned HTTP/2 301
+5	Pass (temporary)	ICMP	This Firewall	Temporary ping test	phase1-ubuntu-ping.png, phase1-opnsense-rule-icmp.png. To be removed in Phase 2
 
-![OPNsense console menu](../screenshots/phase1-opnsense-menu.png)
-*OPNsense console showing all four interfaces assigned.*
+OPT1 rules
 
-![OPNsense dashboard](../screenshots/phase1-opnsense-dashboard.png)
-*OPNsense web GUI reached from the Windows Server VM on the lan network at 10.0.10.1.*
+OPT2 (Attacker)
+#	Action	Protocol	Destination	Description	Evidence
+1	Pass	TCP	10.0.20.10, port 80	Attacker to DMZ web (HTTP)	phase1-kali-curl-nmap-dmz.png (curl 200 OK, port 80 open)
+2	Pass	TCP	10.0.20.10, port 443	Attacker to DMZ web (HTTPS)	phase1-kali-nmap-443-closed.png (closed means the firewall allowed it)
+3	Block (log)	any	LAN net	Attacker to LAN blocked	phase1-opnsense-log-attacker-blocked.png
 
-### 5. Build the remaining VMs
+OPT2 rules
 
-**Windows Server 2025 (lan).** 4 GB RAM, 2 vCPUs, 50 GB VirtIO disk, UEFI. The installer couldn't see the disk until I loaded the `viostor` driver from the virtio-win ISO, and I installed the rest of the VirtIO drivers (including the network adapter) from `virtio-win-gt-x64.msi` afterward. It received 10.0.10.178 from OPNsense's DHCP server and reaches the firewall GUI at https://10.0.10.1.
+LAN
 
-![Windows Server IP configuration](../screenshots/phase1-winserver-ipconfig.png)
-*Windows Server receiving 10.0.10.178 from OPNsense DHCP, with gateway 10.0.10.1.*
+Default allow-all, kept for now so the build could be finished. To be tightened in Phase 2.
 
-**Ubuntu Server 26.04.1 (dmz).** [2 GB RAM, 1 vCPU, 20 GB disk: confirm]. The installer could not get a DHCP lease on the DMZ, so I assigned a static address (10.0.20.10/24, gateway 10.0.20.1) and installed OpenSSH.
+Design notes:
 
-**Kali Linux 2026.3 (attacker).** [RAM and disk: confirm]. The installer also failed to get a DHCP lease, so I used a static address (10.0.30.10/24, gateway 10.0.30.1).
+One port per rule, and the protocol must be TCP or UDP before a port can be set.
+Everything not listed is dropped by default deny. For example, Kali's DNS queries to the firewall show up as "Default deny" in the log, and its scan of port 22 on the web server reports filtered.
+The OPNsense log label drops the parentheses from rule descriptions, so "(no pivoting)" appears as "no pivoting".
+Rules marked "auto-generated" in the rule list are system rules, not mine.
+6. Testing segmentation
 
-### 6. Firewall rules
+A block is only counted as proven when the firewall log shows the entry with my rule's description. A failed ping alone proves nothing, because default deny and host firewalls also drop silently.
 
-OPNsense denies all traffic on optional interfaces until a rule allows it, so the DMZ and attacker networks started fully isolated. LAN has a default allow-all rule, which I'll tighten in Phase 2.
+Test	Expected	Result	Evidence
+LAN host browses DMZ web server on port 80	Allowed	Apache default page loads (LAN is still allow-all)	phase1-windows-apache-page.png
+Kali to DMZ web on port 80 (curl, nmap -p 80)	Allowed	200 OK, port 80 open	phase1-kali-curl-nmap-dmz.png
+Kali to DMZ web on port 443 (nmap -Pn -p 443 10.0.20.10)	Allowed by firewall	closed (no HTTPS listener yet)	phase1-kali-nmap-443-closed.png
+Kali scans LAN (nmap -Pn 10.0.10.178)	Blocked and logged	All ports blocked, logged as "Attacker to LAN blocked"	phase1-opnsense-log-attacker-blocked.png
+DMZ host to LAN (nc -vz -w 3 10.0.10.178 445)	Blocked and logged	Timed out, logged as "DMZ to LAN blocked no pivoting"	phase1-opnsense-log-dmz-blocked.png, phase1-ubuntu-dmz-tests.png
+DMZ host outbound HTTPS (curl -sI https://www.ubuntu.com)	Allowed	HTTP/2 301	phase1-ubuntu-dmz-tests.png
 
-**Rules in place so far:**
+Attacker blocked from LAN Live View: the Kali scan of the LAN host is blocked by the "Attacker to LAN blocked" rule.
 
-| Interface | Action | Protocol | Source | Destination | Why |
-|---|---|---|---|---|---|
-| OPT1 (DMZ) | Pass | ICMP | OPT1 net | This firewall | Temporary: test DMZ connectivity to its gateway |
+DMZ blocked from LAN Live View: the compromised-web-server scenario. The DMZ host cannot reach the LAN, which stops pivoting.
 
-![OPT1 ICMP rule](../screenshots/phase1-opnsense-rule-icmp.png)
-*Temporary ICMP rule on OPT1.*
+Apache reachable from LAN A LAN host reaches the DMZ web server on port 80.
 
-**Planned rules (not yet written):**
+DMZ tests from ubuntu-web From the DMZ host: the connection to the LAN times out, and outbound HTTPS works.
 
-| # | Source | Destination | Port | Action | Why |
-|---|---|---|---|---|---|
-| 1 | Attacker | DMZ web server | 80, 443 | Allow | Simulate outside users reaching the web server |
-| 2 | Attacker | LAN | Any | Block (log) | Outsiders should never reach internal systems |
-| 3 | LAN | DMZ | 80, 443, 22 | Allow | Staff and admins reach the web server |
-| 4 | DMZ | LAN | Any | Block (log) | A compromised web server must not pivot inward |
+Kali port 443 scan Port 443 on the web server reports closed: the firewall let the probe through and the host answered.
 
-### 7. Testing segmentation
+7. Backups
+Item	Method	Status
+opnsense	libvirt snapshot opnsense-gui-configured	Done
+winserver-dc	Shut down, copy qcow2 (winserver-clean-network.qcow2)	Done
+ubuntu-web	Shut down, copy qcow2	[ ]
+kali-attacker	Shut down, copy qcow2	[ ]
+OPNsense config	Sanitized export in configs/	[ ]
+Problems and fixes
 
-| Test | Expected | Actual |
-|---|---|---|
-| DMZ host pings gateway before any rule | Blocked (default deny) | 100% packet loss |
-| DMZ host pings gateway after ICMP rule | Replies | 3 of 3 replies, about 0.6 ms |
-| Kali pings DMZ web server | Blocked (no rule allows it) | 100% packet loss |
-| Kali reaches DMZ on ports 80/443 | Allowed once rules 1 is in place | [pending] |
-| Kali scans LAN with Nmap | No response | [pending] |
-| DMZ host connects to LAN | Blocked | [pending] |
-| LAN reaches DMZ on port 80 | Success | [pending] |
+KVM stopped working after every reboot
 
-![DMZ ping before and after rule](../screenshots/phase1-ubuntu-ping.png)
-*Ubuntu web server: ping fails under default-deny, then succeeds after the ICMP rule.*
+Symptom: virt-manager warned that KVM was unavailable and /dev/kvm was missing after each reboot. sudo modprobe kvm_amd fixed it only until the next reboot.
+Diagnosis: /etc/modprobe.d/blacklist-kvm.conf was blacklisting the module at boot.
+Fix: Renamed the file to .disabled, ran sudo update-initramfs -u and rebooted. Confirmed with lsmod | grep kvm and ls -l /dev/kvm.
 
-![Kali blocked ping](../screenshots/phase1-kali-blocked-ping.png)
-*Kali at 10.0.30.10 cannot reach the DMZ web server at 10.0.20.10.*
+Snapshot of the Windows VM failed
 
-## Backups
+Symptom: "internal snapshots of a VM with pflash based firmware are not supported".
+Diagnosis: UEFI VMs cannot use libvirt internal snapshots.
+Fix: Shut the VM down and copied its qcow2 file as the backup.
 
-libvirt's built-in snapshots work on the OPNsense VM (`opnsense-gui-configured`), but not on UEFI VMs. For Windows Server I shut the VM down and copied its qcow2 disk as a baseline.
+Windows installer showed no disk
 
-## Problems and fixes
+Symptom: The installer offered no drive to install on.
+Diagnosis: Windows has no built-in driver for the virtio disk controller.
+Fix: Loaded viostor from the virtio-win ISO during setup.
 
-**KVM warning in virt-manager: "KVM is not available"**
+Windows had no network adapter
 
-- **Symptom:** warning on the New VM screen after reboots; `/dev/kvm` didn't exist.
-- **Diagnosis:** `lsmod | grep kvm` returned nothing, so the AMD KVM module wasn't loaded even though the CPU supported virtualization. A manual `modprobe kvm_amd` always worked, which ruled out the BIOS (SVM was enabled). Adding `kvm_amd` to `/etc/modules-load.d/kvm.conf` didn't help, and `grep -rn kvm /etc/modprobe.d` found the cause: a `blacklist-kvm.conf` file blacklisting both `kvm` and `kvm_amd`.
-- **Fix:** renamed the file to `blacklist-kvm.conf.disabled`, ran `sudo update-initramfs -u`, and rebooted. After the reboot, `lsmod | grep kvm` showed `kvm_amd` and `kvm`, and `/dev/kvm` existed, without a manual `modprobe`.
+Symptom: No NIC after installation.
+Diagnosis: The virtio network driver was missing.
+Fix: Installed virtio-win-gt-x64.msi. A harmless "NCB in use" error appeared on ipconfig /renew, and the server then received 10.0.10.178.
 
-**"Emulator might not have search permissions" when loading the ISO**
+ISO permission error
 
-- **Cause:** the QEMU process couldn't read files in my home directory.
-- **Fix:** moved the ISOs to `/var/lib/libvirt/images/`, which libvirt can read.
+Symptom: "emulator might not have search permissions for the path".
+Diagnosis: The ISO sat in my home directory, which the libvirt emulator cannot read.
+Fix: Moved ISOs to /var/lib/libvirt/images/.
 
-**OPNsense installer RAM warning**
+DHCP failed on DMZ and Attacker VMs
 
-- **Cause:** the live installer wants about 3 GB; I had given the VM 2 GB.
-- **Fix:** proceeded anyway. The install completed and OPNsense runs fine at 2 GB.
+Symptom: The Ubuntu and Kali installers could not autoconfigure the network.
+Diagnosis: Optional interfaces are default deny, so DHCP requests to the firewall were dropped.
+Fix: Used static IPs (10.0.20.10 and 10.0.30.10) with the firewall as gateway and DNS.
 
-**VM booted back into the installer after the install**
+DMZ host could not ping the firewall
 
-- **Cause:** CD-ROM was first in the boot order.
-- **Fix:** moved virtual disk to first in order over the CD-ROM
+Symptom: 100% packet loss from ubuntu-web to 10.0.20.1.
+Diagnosis: No rule allowed ICMP on the DMZ interface.
+Fix: Added a temporary ICMP pass rule to confirm connectivity (3/3 replies). It is marked for removal in Phase 2.
 
-**virt-manager's OS list had no Ubuntu 26.04**
+Rule would not save
 
-- **Cause:** the OS database is older than the release.
-- **Fix:** chose Ubuntu 25.10 as the closest profile. It only sets default hardware hints.
+Symptom: "Destination ports are only valid for tcp or udp type rules".
+Fix: Set the protocol to TCP or TCP/UDP before choosing a port. Each port also needs its own rule.
 
-**Windows installer showed no disk**
+apt install returned 404 errors
 
-- **Cause:** Windows can't see VirtIO disks without a driver.
-- **Fix:** loaded `viostor` from the virtio-win ISO during setup.
+Symptom: apt install apache2 failed with 404s from the Ubuntu security mirror.
+Diagnosis: The package index was stale.
+Fix: Ran sudo apt update, then reinstalled.
 
-**`ipconfig /renew` error ("NCB is in use")**
+Port 443 showed filtered instead of closed
 
-- **Cause:** the VM already had its DHCP lease, so there was nothing to renew. Harmless.
+Symptom: nmap from Kali showed 443 as filtered, and Live View showed the DMZ host's outbound HTTPS hitting "Default deny".
+Diagnosis: The log showed 443 traffic matching default deny, and the rule lists showed I had only created port 80 rules.
+Fix: Added a TCP 443 rule on each interface. nmap then reported closed, and curl over HTTPS from the DMZ worked. Lesson: filtered means a firewall dropped the packet, while closed means the host answered.
+Result and takeaway
 
-**libvirt snapshot of the Windows VM failed**
+Traffic between zones now follows least privilege. The attacker can reach only the web ports on the DMZ web server, and neither the attacker nor a compromised DMZ host can reach the LAN. Every block is shown in the firewall log under my own rule's description.
 
-- **Symptom:** "internal snapshots of a VM with pflash based firmware are not supported".
-- **Cause:** the VM uses UEFI firmware.
-- **Fix:** shut the VM down and copied its qcow2 disk file as a backup.
+Takeaway: a failed connection does not prove a rule works. Proof is the log entry with the rule's name. I also learned that a plan on paper can miss a port, and the log is how I found it.
 
-**DMZ and attacker hosts got no DHCP lease**
+Limitations
+The LAN is still allow-all, to be tightened in Phase 2.
+The Windows server is not yet a domain controller.
+Apache has no HTTPS listener yet.
+This lab tests network-level attacks only. It cannot simulate phishing or other attacks on users, which matter a great deal for small businesses.
+Next: Phase 2, Harden
 
-- **Symptom:** both the Ubuntu and Kali installers reported "autoconfiguration failed".
-- **Cause:** OPNsense blocks all traffic on optional interfaces by default, including DHCP. Both failures had the same root cause.
-- **Fix:** static addresses for both servers.
-
-**DMZ host couldn't ping its gateway**
-
-- **Cause:** same default-deny behavior.
-- **Fix:** added a scoped ICMP rule on OPT1. Replies confirmed the rule worked, and showed that default-deny was doing its job before it.
-
-**`apt install apache2` failed with 404 errors on the DMZ host**
-
-- **Symptom:** downloads from `security.ubuntu.com` returned "404 Not Found", while `archive.ubuntu.com` downloads worked.
-- **Cause:** the package index was out of date, so apt requested package versions that had since been replaced. The firewall rules were not the problem: DNS and HTTP were already passing.
-- **Fix:** ran `sudo apt update`, then reran the install. It pulled newer package versions and succeeded.
-
-## Result and takeaway
-
-[Write 3-4 sentences once the phase is done: what you built, what you verified, and what you'd do differently. Mention why isolated networks with no host IP matter for a lab that will run attacks.]
-
-## Diagram
-
-![Network diagram]
-```mermaid
-flowchart TB
-    NAT["libvirt default NAT<br/>192.168.122.0/24"]
-    FW["OPNsense firewall<br/>WAN 192.168.122.93<br/>LAN 10.0.10.1 / DMZ 10.0.20.1 / ATK 10.0.30.1"]
-    subgraph LAN["LAN 10.0.10.0/24"]
-        WIN["winserver-dc<br/>Windows Server 2025<br/>10.0.10.178"]
-    end
-    subgraph DMZ["DMZ 10.0.20.0/24"]
-        WEB["ubuntu-web<br/>Ubuntu Server 26.04.1<br/>10.0.20.10"]
-    end
-    subgraph ATK["Attacker 10.0.30.0/24"]
-        KALI["kali-attacker<br/>Kali 2026.3<br/>10.0.30.10"]
-    end
-    NAT --- FW
-    FW --- WIN
-    FW --- WEB
-    FW --- KALI
-    KALI -. "blocked until rules allow it" .-> WEB
-```
+Harden each machine (Lynis before and after, CIS and Group Policy), tighten the LAN rules, remove the temporary ICMP rule, apply the pending updates on ubuntu-web, back up and then promote the Windows server to a domain controller, and install DVWA.
