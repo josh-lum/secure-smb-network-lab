@@ -38,7 +38,7 @@ flowchart TB
     DMZ -. blocked .-x LAN
 ```
 
-![Network diagram](network-diagram.png)
+
 
 ## 1. Virtualization stack
 
