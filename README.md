@@ -26,7 +26,7 @@ A hands-on lab where I build a small business network, harden it, attack it, and
 ## Project Phases
 
 - [x] **Phase 1: Build the network.** Segmentation, firewall rules ([write-up](docs/phase1-build.md))
-- [ ] **Phase 2: Harden.** Baselines, Group Policy, before/after results ([write-up](docs/phase2-hardening.md))
+- [ ] **Phase 2: Harden.** Baselines, Group Policy, before/after results ([write-up](docs/phase2-harden.md))
 - [ ] **Phase 3: Vulnerability management.** Scan, prioritize, remediate, rescan ([write-up](docs/phase3-vuln-mgmt.md))
 - [ ] **Phase 4: Attack and detect.** Attacks from Kali, detection in Wazuh ([write-up](docs/phase4-attack-detect.md))
 - [ ] **Phase 5: Incident response.** Full incident report ([write-up](docs/phase5-incident-response.md))
