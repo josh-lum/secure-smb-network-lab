@@ -25,18 +25,6 @@
 **Host:** Framework 16 laptop running Ubuntu, with KVM/QEMU, libvirt and virt-manager.
 
 ## Network layout
-
-```mermaid
-flowchart TB
-    NET[Internet via libvirt NAT<br/>192.168.122.0/24] --- FW
-    FW[OPNsense firewall<br/>WAN .93 / LAN .1 / DMZ .1 / Attacker .1]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver-dc 10.0.10.178]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web 10.0.20.10]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker 10.0.30.10]
-    ATK -. HTTP/HTTPS only .-> DMZ
-    ATK -. blocked .-x LAN
-    DMZ -. blocked .-x LAN
-```
 ![Network diagram](../screenshots/Network-diagram.png)
 
 
