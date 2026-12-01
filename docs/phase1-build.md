@@ -37,6 +37,7 @@ flowchart TB
     ATK -. blocked .-x LAN
     DMZ -. blocked .-x LAN
 ```
+![Network diagram](../screenshots/Network-diagram.png)
 
 
 
