@@ -30,7 +30,7 @@
 
 ## Network layout
 
-![Network diagram](../screenshots/Network-Diagram.png)
+![Network diagram](../screenshots/Network-diagram.png)
 
 ## 1. Housekeeping and backups
 
