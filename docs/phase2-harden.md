@@ -43,8 +43,6 @@ flowchart TB
     DMZ -. blocked .-x LAN
 ```
 
-![Network diagram](network-diagram.png)
-
 ## 1. Housekeeping and backups
 
 Every later step can break something, so backups came first.
