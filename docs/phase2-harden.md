@@ -30,18 +30,7 @@
 
 ## Network layout
 
-```mermaid
-flowchart TB
-    NET[Internet via libvirt NAT] --- FW
-    FW[OPNsense firewall]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver-dc: domain controller]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web: hardened Apache + DVWA]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
-    LAN -. explicit rules only .-> DMZ
-    ATK -. HTTP/HTTPS only .-> DMZ
-    ATK -. blocked .-x LAN
-    DMZ -. blocked .-x LAN
-```
+![Network diagram](../screenshots/Network-Diagram.png)
 
 ## 1. Housekeeping and backups
 
