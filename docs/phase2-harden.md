@@ -17,7 +17,7 @@
 - [ ] DVWA installed as the deliberate vulnerable target
 - [ ] Segmentation tests re-run, with log evidence
 
-**Order of work:** sections 1 to 4 and 7 first, then 6 and 8, with section 5 (domain controller) last because Phases 3 and 4 do not depend on it.
+**Order of operations:** sections 1 to 4 and 7 first, then 6 and 8, with section 5 (domain controller) last because Phases 3 and 4 do not depend on it.
 
 ## Lab inventory
 
