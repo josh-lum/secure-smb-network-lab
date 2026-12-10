@@ -28,20 +28,6 @@
 | ubuntu-web | Ubuntu Server 26.04.1 LTS | DMZ | 10.0.20.10 | Main scan target (hardened Apache, plus DVWA) |
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Optional outside view with nmap scripts |
 
-## Network layout
-
-```mermaid
-flowchart TB
-    FW[OPNsense firewall]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver-dc: Nessus scanner]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web: scan target]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
-    LAN -- scan: 80, 443, 22 only --> DMZ
-    ATK -. optional nmap scripts, 80 and 443 only .-> DMZ
-```
-
-![Network diagram](network-diagram.png)
-
 ## Decisions
 
 - **Scanner: Nessus Essentials.** It is free for up to 16 addresses, widely used in industry, supports credentialed scans and exports reports. The alternative, OpenVAS (Greenbone), needs much more memory and a long feed download, which would slow down a laptop that already lags.
