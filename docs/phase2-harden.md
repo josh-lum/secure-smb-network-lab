@@ -59,9 +59,6 @@ Every later step can break something, so backups came first.
 ![Windows baseline before](../screenshots/phase2-win-baseline-before.png)
 *Local password and lockout policy before hardening.*
 
-![Windows ports before](../screenshots/phase2-win-ports-before.png)
-*Windows listening ports and firewall profiles before hardening.*
-
 ![Windows Update before](../screenshots/phase2-win-updates-before.png)
 *Windows Update showing five pending security updates.*
 
@@ -124,9 +121,6 @@ Every later step can break something, so backups came first.
 
 ![SSH password denied](../screenshots/phase2-ssh-password-denied.png)
 *A password-only login attempt is refused.*
-
-![Services disabled](../screenshots/phase2-ubuntu-services-disabled.png)
-*Unneeded services disabled.*
 
 ## 5. Harden winserver-dc (LAN)
 
@@ -209,9 +203,6 @@ Rules 1, 2 and 3 use the firewall itself as the destination. Rules 7 and 8 use t
 
 ![Lynis after](../screenshots/phase2-lynis-after.png)
 *Lynis hardening score after changes: 75, up from 56, with no warnings.*
-
-![Ports after](../screenshots/phase2-ubuntu-ports-after.png)
-*Listening ports and host firewall after hardening.*
 
 ![nmap after](../screenshots/phase2-nmap-after.png)
 *What Kali can now see on the web server: no version information, and HTTPS open.*
