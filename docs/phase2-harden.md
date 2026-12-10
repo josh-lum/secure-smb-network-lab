@@ -16,7 +16,6 @@
 - [x] LAN allow-all replaced with explicit rules
 - [x] DVWA installed as the deliberate vulnerable target
 - [x] Segmentation tests re-run
-- [ ] winserver-dc promoted to domain controller with Group Policy (moved to a later Active Directory project, Phases 3 and 4 do not depend on it)
 
 ## Lab inventory
 
@@ -27,22 +26,6 @@
 | ubuntu-web | Ubuntu Server 26.04.1 LTS | DMZ | 10.0.20.10 | Hardened Apache server, then DVWA added |
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Used for before and after scans |
 
-## Network layout
-
-```mermaid
-flowchart TB
-    NET[Internet via libvirt NAT] --- FW
-    FW[OPNsense firewall]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver-dc 10.0.10.250]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web: hardened Apache + DVWA]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
-    LAN -. explicit rules only .-> DMZ
-    ATK -. HTTP/HTTPS only .-> DMZ
-    ATK -. blocked .-x LAN
-    DMZ -. blocked .-x LAN
-```
-
-![Network diagram](network-diagram.png)
 
 ## 1. Housekeeping and backups
 
