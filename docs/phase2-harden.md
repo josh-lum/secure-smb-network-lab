@@ -11,26 +11,38 @@
 - [x] Pending updates applied on ubuntu-web and winserver-dc
 - [x] ubuntu-web hardened (host firewall, SSH keys, Apache, HTTPS, audit rules)
 - [x] "After" measurements captured for ubuntu-web
-- [ ] Backup of hardened ubuntu-web taken
-- [ ] winserver-dc given a fixed IP, promoted to domain controller and hardened with Group Policy
-- [ ] LAN allow-all replaced with explicit rules
-- [ ] DVWA installed as the deliberate vulnerable target
-- [ ] Segmentation tests re-run, with log evidence
-
-**Order of operations:** sections 1 to 4 and 7 first, then 6 and 8, with section 5 (domain controller) last because Phases 3 and 4 do not depend on it.
+- [x] Backup of hardened ubuntu-web taken
+- [x] winserver-dc given a fixed IP and hardened (password policy, lockout, firewall profiles)
+- [x] LAN allow-all replaced with explicit rules
+- [x] DVWA installed as the deliberate vulnerable target
+- [x] Segmentation tests re-run
+- [ ] winserver-dc promoted to domain controller with Group Policy (moved to a later Active Directory project, Phases 3 and 4 do not depend on it)
 
 ## Lab inventory
 
 | VM | OS | Zone | IP | Role in Phase 2 |
 |---|---|---|---|---|
-| opnsense | OPNsense 26.7 | All zones | WAN 192.168.122.93, LAN 10.0.10.1, DMZ 10.0.20.1, Attacker 10.0.30.1 | LAN rules tightened, temporary rules removed |
-| winserver-dc | Windows Server 2025 | LAN | 10.0.10.54 (DHCP, was 10.0.10.178 in Phase 1) | To be promoted to domain controller, Group Policy applied |
+| opnsense | OPNsense 26.7 | All zones | WAN 192.168.122.93, LAN 10.0.10.1, DMZ 10.0.20.1, Attacker 10.0.30.1 | LAN allow-all replaced with explicit rules |
+| winserver-dc | Windows Server 2025 | LAN | 10.0.10.250 (static, outside the DHCP pool 10.0.10.41 to .245) | Admin workstation for the LAN, local hardening applied |
 | ubuntu-web | Ubuntu Server 26.04.1 LTS | DMZ | 10.0.20.10 | Hardened Apache server, then DVWA added |
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Used for before and after scans |
 
 ## Network layout
 
-![Network diagram](../screenshots/Network-diagram.png)
+```mermaid
+flowchart TB
+    NET[Internet via libvirt NAT] --- FW
+    FW[OPNsense firewall]
+    FW --- LAN[LAN 10.0.10.0/24<br/>winserver-dc 10.0.10.250]
+    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web: hardened Apache + DVWA]
+    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
+    LAN -. explicit rules only .-> DMZ
+    ATK -. HTTP/HTTPS only .-> DMZ
+    ATK -. blocked .-x LAN
+    DMZ -. blocked .-x LAN
+```
+
+![Network diagram](network-diagram.png)
 
 ## 1. Housekeeping and backups
 
@@ -135,46 +147,59 @@ Every later step can break something, so backups came first.
 
 ## 5. Harden winserver-dc (LAN)
 
-*To do last.*
+**Fixed IP:** the server had a DHCP address that changed between phases (10.0.10.178, then 10.0.10.54). I checked the DHCP pool in OPNsense (Dnsmasq, LAN range 10.0.10.41 to 10.0.10.245) and set a static address **outside** it, 10.0.10.250, so the firewall can never hand it to another device and rules can name the host.
 
-- Give the server a fixed IP address (or a DHCP reservation in OPNsense) first, because a domain controller needs one and the firewall rule for admin access depends on it.
-- Back up the VM (shut down and copy the qcow2) **before** promotion, because promoting to a domain controller is hard to undo.
-- Install AD DS and promote the server to a domain controller for a new lab domain. The DC becomes the LAN's DNS server and forwards other lookups to the firewall.
-- Create organizational units, test users and groups (including an admin group and a standard user group).
-- Group Policy: password length and complexity, account lockout, audit policy.
-- Disable SMBv1 and other legacy protocols, and consider turning off NetBIOS (139) and WinRM (5985, 47001) if unused.
-- Confirm Windows Defender and the Windows firewall are on.
-- Use a separate admin account for administration, not the default Administrator for daily work.
+```
+netsh interface ip set address "Ethernet" static 10.0.10.250 255.255.255.0 10.0.10.1
+netsh interface ip set dns "Ethernet" static 10.0.10.1
+```
+
+**Local policy:**
+- Password policy: `net accounts /minpwlen:12 /maxpwage:90`
+- Account lockout: threshold 5 attempts, 15-minute lockout, set in the Local Security Policy console (`secpol.msc`), because `net accounts` cannot set lockout options on this version
+- Windows Firewall enabled on the Domain, Private and Public profiles
+
+**Not done (deliberately):** promoting the server to a domain controller and applying Group Policy. That work takes the most time and nothing in Phases 3 and 4 depends on it, so it moves to a separate Active Directory lab. The hardening above uses the same ideas (password length, lockout, firewall) through local policy instead of Group Policy.
 
 **Credentials:** passwords go in a password manager, never in the repo, chat or screenshots.
 
-![Domain controller](../screenshots/phase2-win-dc-promoted.png)
-*Server Manager showing the AD DS role and the domain.*
+![Windows static IP](../screenshots/phase2-win-static-ip.png)
+*Static address, mask, gateway, a ping to the firewall and a DNS lookup through it.*
 
-![Group Policy](../screenshots/phase2-gpo-password-lockout.png)
-*Password and account lockout policy in Group Policy.*
+![Windows after](../screenshots/phase2-win-after.png)
+*Local password and lockout policy after hardening.*
 
-![Lockout test](../screenshots/phase2-win-lockout-test.png)
-*A test user locked out after repeated failed logins.*
+![Windows ports after](../screenshots/phase2-win-after-ports.png)
+*Firewall profiles all enabled, and the listening ports (default Windows Server services, RDP is not listening).*
 
 ## 6. Tighten the firewall
 
-*To do next.* The LAN currently allows everything. Replace that with explicit rules, and remove the temporary ICMP rule on OPT1.
+The LAN used to allow everything. I added explicit rules, disabled both "Default allow LAN to any" rules (IPv4 and IPv6), and added a logged block at the bottom. The two default rules were **disabled, not deleted**, so I can switch them back on if something breaks.
 
-| # | Action | Protocol | Destination | Description | Evidence |
-|---|---|---|---|---|---|
-| 1 | Pass | TCP | This Firewall, port 443, source winserver-dc only | LAN admin to firewall GUI | [fill in] |
-| 2 | Pass | TCP/UDP | This Firewall, port 53 | LAN DNS to firewall | [fill in] |
-| 3 | Pass | TCP | 10.0.20.10, port 80 | LAN to DMZ web (HTTP) | [fill in] |
-| 4 | Pass | TCP | 10.0.20.10, port 443 | LAN to DMZ web (HTTPS) | [fill in] |
-| 5 | Pass | TCP | 10.0.20.10, port 22, source winserver-dc only | LAN admin to DMZ SSH | [fill in] |
-| 6 | Pass | TCP | Not 10.0.0.0/8, port 80 | LAN outbound HTTP | [fill in] |
-| 7 | Pass | TCP | Not 10.0.0.0/8, port 443 | LAN outbound HTTPS | [fill in] |
-| 8 | Block (log) | any | any | LAN default block | [fill in] |
+| # | Action | Protocol | Source | Destination | Description | Evidence |
+|---|---|---|---|---|---|---|
+| 1 | Pass | TCP 443 | 10.0.10.250 | This Firewall | Admin GUI from winserver only | OPNsense GUI still reachable from winserver |
+| 2 | Pass | TCP 22 | 10.0.10.250 | This Firewall | Admin SSH to firewall from winserver | Not tested |
+| 3 | Pass | TCP/UDP 53 | LAN net | This Firewall | DNS to firewall | `nslookup example.com` answered by 10.0.10.1 |
+| 4 | Pass | TCP 80 | LAN net | 10.0.20.10 | LAN to web HTTP | `Test-NetConnection` port 80 True |
+| 5 | Pass | TCP 443 | LAN net | 10.0.20.10 | LAN to web HTTPS | `Test-NetConnection` port 443 True |
+| 6 | Pass | TCP 22 | 10.0.10.250 | 10.0.20.10 | Admin SSH to web from winserver | `Test-NetConnection` port 22 True |
+| 7 | Pass | TCP 80 | LAN net | not 10.0.0.0/8 | LAN outbound HTTP | Not tested |
+| 8 | Pass | TCP 443 | LAN net | not 10.0.0.0/8 | LAN outbound HTTPS | `Test-NetConnection example.com -Port 443` True |
+| 9 | Block (log) | any | LAN net | any | LAN default block | Port 3389 to the web server timed out |
 
-![LAN rules](../screenshots/phase2-opnsense-rules-lan.png)
+Rules 1, 2 and 3 use the firewall itself as the destination. Rules 7 and 8 use the inverted private range so that outbound web traffic can reach the internet without being able to reach any internal zone.
 
-**Lockout caution:** add the GUI allow rule (#1) **before** removing allow-all, take an OPNsense snapshot first, and keep the console as a fallback. The same one-port-per-rule and TCP/UDP rules from Phase 1 apply.
+![LAN rules](../screenshots/phase2-lan-rules.png)
+*LAN rules in order, with the two original default-allow rules disabled.*
+
+![LAN allow tests](../screenshots/phase2-lan-allow-tests.png)
+*From winserver: the allowed ports return True.*
+
+![LAN block log](../screenshots/phase2-lan-block-log.png)
+*Live View showing the LAN default block on a port that has no allow rule.*
+
+**Lockout caution that applied:** I took an OPNsense snapshot (`phase2-lan-rules-start`) before changing anything and left the allow-all rule in place while I built the new rules, so I could not lock myself out.
 
 ## 7. Verify ("after")
 
@@ -188,8 +213,14 @@ Every later step can break something, so backups came first.
 | Host firewall (ubuntu-web) | Inactive | **Active, default deny** |
 | SSH login (ubuntu-web) | Password allowed | **Key only, root off, one allowed user** |
 | Banner shown by `nmap -sV` | Apache httpd 2.4.66 ((Ubuntu)) | **Apache httpd** (no version or OS) |
-| Minimum password length (Windows) | 0 | [after section 5] |
-| Account lockout (Windows) | 10 attempts, 10 minutes | [after section 5] |
+| Pending updates (Windows) | 5 | **0** |
+| Address (Windows) | DHCP, changed between phases | **Static 10.0.10.250** |
+| Minimum password length (Windows) | 0 | **12** |
+| Maximum password age (Windows) | 42 days | 90 days |
+| Account lockout (Windows) | 10 attempts, 10 minutes | **5 attempts, 15 minutes** |
+| Firewall profiles (Windows) | All enabled | All enabled |
+| Listening ports (Windows) | Default Windows Server set (135, 139, 445, 5985, 47001, dynamic RPC) | Unchanged, exposure limited by segmentation (see section 9) |
+| LAN firewall policy | Allow all | **Explicit rules, default block (logged)** |
 
 **Reading the Lynis numbers:** the suggestion count rose to 45 midway through, even though the index improved. Once SSH, auditd and Apache SSL were configured, Lynis ran more checks on them and raised new suggestions (six SSH settings, plus an empty-auditd-ruleset notice). Comparing the suggestion IDs before and after showed the real fixes (no firewall, auditd not enabled) were gone. The final scan, after applying the SSH settings and audit rules, shows 38.
 
@@ -204,39 +235,53 @@ Every later step can break something, so backups came first.
 
 ## 8. Add DVWA (deliberately vulnerable)
 
-*To do after the firewall changes.* DVWA is a web app with built-in flaws, kept as the target for the Phase 3 vulnerability scans and the Phase 4 attacks.
+DVWA is a web app with built-in flaws, kept as the target for the Phase 3 vulnerability scans and the Phase 4 attacks.
 
-- Take a backup of ubuntu-web first (`ubuntu-web-hardened.qcow2`).
-- Install DVWA on ubuntu-web in its own directory (for example `/var/www/html/dvwa`), so the rest of the site stays separate.
+- Backed up ubuntu-web first (`ubuntu-web-hardened.qcow2`).
+- Installed from the DVWA GitHub repo into its own directory, `/var/www/html/dvwa`, so the rest of the site stays separate. Packages added: `git`, `php`, `php-mysqli`, `php-gd`, `libapache2-mod-php`, `mariadb-server`.
+- Database `dvwa` and a `dvwa` user created in MariaDB. The default weak password is deliberate, and the database listens on localhost only, so it cannot be reached from the network.
+- Initialized from the browser at `/dvwa/setup.php`, logged in with the default `admin` account, security level set to **Low**.
 - **Decision:** DVWA runs on ubuntu-web, not a separate VM, to keep the load on the laptop down. The cost is that the hardened server also hosts a vulnerable app.
-- The "after" measurements in section 7 were taken **before** installing DVWA. Document DVWA as a deliberate exception to the hardening.
+- **Setup warnings I left alone:** the reCAPTCHA key (only for the CAPTCHA labs), `mod_rewrite` (only for the API labs), and PHP's `display_errors` and `allow_url_include`, which are safe defaults I did not want to weaken.
+- The "after" measurements in section 7 were taken **before** installing DVWA. DVWA is a deliberate exception to the hardening, and it is contained by the DMZ rules: the attacker zone can reach it only on 80 and 443, and it cannot reach the LAN.
 
-![DVWA](../screenshots/phase2-dvwa-login.png)
-*DVWA reachable from the attacker zone on port 80.*
+![DVWA setup](../screenshots/phase2-dvwa-setup.png)
+*DVWA setup check: database connected, folders writable.*
+
+![DVWA login](../screenshots/phase2-dvwa-login.png)
+*DVWA running with the security level set to low.*
 
 ## 9. Testing segmentation
 
-*To do after section 6.* Re-run the Phase 1 tests to show nothing that should be blocked is now open, plus the new LAN rules. A block counts as proven only when the firewall log shows the entry with my rule's description.
+I re-ran the segmentation tests after the firewall changes, to show that what should be blocked is still blocked and the new LAN rules do what they say. A block counts as proven when the firewall log shows the entry with my rule's description.
 
 | Test | Expected | Result | Evidence |
 |---|---|---|---|
-| Kali scans LAN | Blocked and logged | [fill in] | `phase2-opnsense-log-attacker-blocked.png` |
-| DMZ host to LAN | Blocked and logged | [fill in] | `phase2-opnsense-log-dmz-blocked.png` |
-| LAN to DMZ web (80 and 443) | Allowed | [fill in] | `phase2-lan-to-dmz-web.png` |
-| LAN to DMZ SSH from winserver-dc | Allowed | [fill in] | `phase2-lan-ssh.png` |
-| LAN to an unlisted port (for example DMZ 3306) | Blocked and logged under "LAN default block" | [fill in] | `phase2-opnsense-log-lan-block.png` |
-| Kali to DMZ web on 80 and 443 | Allowed | [fill in] | `phase2-kali-dmz-web.png` |
+| Kali to DMZ web, ports 80, 443, 22 | 80 and 443 open, 22 blocked | 80 and 443 open, 22 filtered | `phase2-segmentation-retest.png` |
+| Kali to winserver, ports 22, 445, 3389 | Blocked | All three filtered | `phase2-segmentation-retest.png` |
+| DMZ host to LAN (`nc -zv -w 3 10.0.10.250 445`) | Blocked | [fill in] | `phase2-dmz-to-lan-blocked.png` |
+| LAN to DMZ web, ports 80, 443 | Allowed | Both True | `phase2-lan-allow-tests.png` |
+| LAN to DMZ SSH from winserver | Allowed | True | `phase2-lan-allow-tests.png` |
+| LAN to an unlisted port (DMZ 3389) | Blocked and logged | Timed out | `phase2-lan-block-log.png` |
+| LAN outbound HTTPS | Allowed | True | `phase2-lan-allow-tests.png` |
+
+![Segmentation retest](../screenshots/phase2-segmentation-retest.png)
+*From Kali: only the web ports on the web server are reachable, and the LAN host shows everything filtered.*
+
+![DMZ to LAN blocked](../screenshots/phase2-dmz-to-lan-blocked.png)
+*From ubuntu-web: a connection to the LAN host times out.*
 
 ## Backups
 
 | Item | Method | Status |
 |---|---|---|
-| opnsense | libvirt snapshot `phase2-start` | Done |
+| opnsense (start of phase) | libvirt snapshot `phase2-start` | Done |
+| opnsense (before LAN rule changes) | libvirt snapshot `phase2-lan-rules-start` | Done |
+| opnsense (LAN rules finished and tested) | libvirt snapshot `phase2-lan-rules-done` | Done |
 | ubuntu-web (before patching) | Shut down, copy qcow2 (`ubuntu-web-phase1-done.qcow2`) | Done |
+| ubuntu-web (hardened, before DVWA) | Shut down, copy qcow2 (`ubuntu-web-hardened.qcow2`) | Done |
+| ubuntu-web (hardened, with DVWA) | Shut down, copy qcow2 (`ubuntu-web-phase2-done.qcow2`) | Done |
 | kali-attacker | Shut down, copy qcow2 (`kali-attacker-phase1-done.qcow2`) | Done |
-| ubuntu-web (hardened, before DVWA) | Shut down, copy qcow2 (`ubuntu-web-hardened.qcow2`) | [ ] |
-| winserver-dc (before promotion) | Shut down, copy qcow2 | [ ] |
-| opnsense (before LAN rule changes) | libvirt snapshot | [ ] |
 | OPNsense config | Sanitized export in `configs/` | [ ] |
 
 ## Problems and fixes
@@ -244,7 +289,7 @@ Every later step can break something, so backups came first.
 **Windows server changed address**
 - **Symptom:** `netstat` on the Windows server showed it at 10.0.10.54, but my Phase 1 tests and notes used 10.0.10.178.
 - **Diagnosis:** The server gets its address by DHCP, and the lease changed.
-- **Fix:** Phase 1 evidence is unchanged (it was correct when taken). I will pin a fixed address before writing firewall rules that depend on it and before promoting the server to a domain controller.
+- **Fix:** Phase 1 evidence is unchanged (it was correct when taken). I set a static address outside the DHCP pool (10.0.10.250) so firewall rules can name the host.
 
 **Pasting into a text-only VM console did not work**
 - **Symptom:** The ubuntu-web console in virt-manager is text only and cannot receive pasted text, which made long commands error-prone.
@@ -276,9 +321,41 @@ Every later step can break something, so backups came first.
 - **Diagnosis:** I copied the files with `sudo cp`, so they were owned by root.
 - **Fix:** `sudo chown tree:tree ~/lynis-*.dat`.
 
+**Looked for the DHCP pool in the wrong service**
+- **Symptom:** The Kea DHCPv4 page showed the service disabled with no interfaces, so I could not find the LAN address pool.
+- **Diagnosis:** This firewall hands out leases with Dnsmasq, not Kea. Kea was never enabled.
+- **Fix:** Read the pool from Services, Dnsmasq DNS & DHCP, DHCP ranges (LAN 10.0.10.41 to 10.0.10.245), and left Kea off so two DHCP servers would not conflict.
+
+**Static IP was entered with the wrong mask and no gateway**
+- **Symptom:** After setting the address, `ipconfig` showed subnet mask 255.0.0.0 and an empty default gateway, though the ping to the firewall still worked.
+- **Diagnosis:** The `netsh` command was cut off after the address, so the mask and gateway were never set. The wrong mask still covered the firewall, which hid the problem.
+- **Fix:** Re-ran the full command with the mask and gateway. `ipconfig` then showed 255.255.255.0 and gateway 10.0.10.1.
+
+**`net accounts` rejected the lockout options**
+- **Symptom:** `net accounts /minpwlen:12 /maxpwage:90 /lockoutthreshold:5 ...` printed "The option /LOCKOUTTHRESHOLD:5 is unknown", and `net accounts` still showed the old values.
+- **Diagnosis:** The command rejects the whole line when one option is unsupported, so nothing was applied. This version of `net accounts` has no lockout options.
+- **Fix:** Set password length and age with `net accounts`, and set the lockout threshold in the Local Security Policy console.
+
+**New LAN rules never matched traffic to the web server**
+- **Symptom:** Right after replacing allow-all, `Test-NetConnection` to the web server on ports 80, 443 and 22 all failed. Live View showed the built-in "Default deny / state violation rule", not my rules.
+- **Diagnosis:** That label means no rule matched at all. The rules looked correct and the host aliases they used (`ubuntu_web`, `winserver`) showed the right addresses. Replacing the alias with the typed address in the same rule made the test pass, so the aliases were the problem. I did not find why the aliases failed.
+- **Fix:** Used typed addresses in rules 4, 5 and 6. **Lesson:** test each new rule, and read the log label. A built-in label means no rule of mine matched.
+
+**The default block rule was created as a floating rule**
+- **Symptom:** After adding the block rule it appeared under Floating rules.
+- **Diagnosis:** I clicked the add button from the wrong view. Floating rules run before interface rules, so a block-everything rule there can override the allow rules.
+- **Fix:** Deleted it and recreated it from the LAN tab, below the allow rules, with logging on. Retested: 443 passed and 3389 timed out.
+
+**Both "Default allow LAN" rules had to be disabled, not just one**
+- **Symptom:** There was an IPv4 and an IPv6 default-allow rule on the LAN.
+- **Diagnosis:** Leaving the IPv6 rule on would let LAN hosts reach anything over IPv6 and skip the new rules.
+- **Fix:** Unticked the enabled box on both rows, then applied. I disabled them instead of deleting them so they can be turned back on if something breaks.
+
 ## Result and takeaway
 
-*(Write after section 7 is complete for both machines: what improved, by how much, and what you would do next.)*
+The web server went from a Lynis score of 56 to 75 with no warnings and no pending updates, and its host firewall, SSH, Apache and audit logging are all configured. The Windows server has a fixed address, a stronger password and lockout policy, and all firewall profiles on. The biggest change is on the network: the LAN went from allow-everything to an explicit rule set with a logged default block, and the retest from Kali shows that only the web ports on the web server are reachable while the LAN is not.
+
+The main lessons: measure before changing anything, read the firewall log label (it tells you which rule matched), and check what a score change actually means instead of reading the number alone. The one rule that is not fully enforced yet is the admin-only GUI rule, because OPNsense has a hidden anti-lockout rule that always lets LAN hosts reach the firewall GUI (see Limitations).
 
 ## Limitations
 
@@ -286,6 +363,10 @@ Every later step can break something, so backups came first.
 - Lynis and similar scores measure configuration, not real-world security.
 - DVWA is deliberately vulnerable and sits on the hardened web server by design.
 - Phishing and other attacks on users are out of scope.
+- OPNsense's automatic anti-lockout rule still lets any LAN host reach the firewall GUI and SSH, so rules 1 and 2 (admin from winserver only) are not strictly enforced until that rule is disabled.
+- winserver-dc is hardened with local policy only. It is not a domain controller and has no Group Policy.
+- The Windows listening ports are unchanged. Exposure is limited by the firewall and segmentation, not by closing services.
+- Two rules (admin SSH to the firewall and LAN outbound HTTP) are in place but were not tested individually.
 
 ## Next: Phase 3, Vulnerability Management
 
