@@ -15,8 +15,8 @@
 - [ ] Attack 1: port scan from Kali
 - [ ] Attack 2: SSH brute force on a weak test account
 - [ ] Attack 3: SQL injection against DVWA
-- [ ] Attack 4: failed Windows logons and account lockout
-- [ ] Attack 5: tampering on the web server (new user, changed file)
+- [x] Attack 4: failed Windows logons and account lockout (detected)
+- [x] Attack 5: tampering on the web server (new user, changed file) (detected)
 - [ ] Attack 6: stored XSS against DVWA
 - [ ] Attack 7: Nikto web scan
 - [ ] Detection results recorded and gaps listed
@@ -34,8 +34,20 @@
 | ubuntu-web | Ubuntu Server 26.04.1 LTS | DMZ | 10.0.20.10 | Wazuh agent, main attack target (Apache + DVWA) |
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Source of all attacks |
 
+## Network layout
 
-![Network diagram](screenshots/Network-diagram.png)
+```mermaid
+flowchart TB
+    FW[OPNsense firewall]
+    FW --- LAN[LAN 10.0.10.0/24<br/>winserver + wazuh]
+    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web + agent]
+    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
+    ATK -- attacks: 80, 443 only --> DMZ
+    DMZ -. agent traffic: TCP 1514, 1515 only .-> LAN
+    LAN -- admin: dashboard on 443 --> LAN
+```
+
+![Network diagram](../screenshots/Network-diagram.png)
 
 ## Decisions
 
@@ -95,11 +107,11 @@ An agent only reports what it is told to read, so I confirm the sources before a
 
 | Source | Host | What it catches | Checked |
 |---|---|---|---|
-| Authentication log (`/var/log/auth.log`) | ubuntu-web | Logins, failed logins, `sudo` | [ ] |
-| Apache access and error logs | ubuntu-web | Web requests, injection attempts, errors | [ ] |
-| auditd (Phase 2 rules) | ubuntu-web | Changes to account and SSH files | [ ] |
-| File integrity monitoring (syscheck) | ubuntu-web | Changes to watched files and folders | [ ] |
-| Windows Security event log | winserver | Logon failures (4625), lockouts (4740), account changes | [ ] |
+| Authentication log (`/var/log/auth.log`) | ubuntu-web | Logins, failed logins, `sudo` | [x] (saw `sudo`, `pam`, auth success) |
+| Apache access and error logs | ubuntu-web | Web requests, injection attempts, errors | [ ] to confirm in web attacks |
+| auditd (Phase 2 rules) | ubuntu-web | Changes to account and SSH files | [x] (fired in Attack 5) |
+| File integrity monitoring (syscheck) | ubuntu-web | Changes to watched files and folders | [x] running (12h scan; add realtime for `/var/www/html`) |
+| Windows Security event log | winserver | Logon failures (4625), lockouts (4740), account changes | [x] (fired in Attack 4) |
 
 To add a log to the Linux agent, edit `/var/ossec/etc/ossec.conf` on ubuntu-web, add a `<localfile>` block for the log, and restart with `sudo systemctl restart wazuh-agent`. For file integrity monitoring, make sure `syscheck` watches `/etc`, `/var/www/html`, and `/root` and `/home` for new files. Record any change in Problems and fixes.
 
@@ -170,39 +182,43 @@ sqlmap -u "http://10.0.20.10/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit" \
 
 **Evidence:** `phase4-attack3-sqli.png` (the injection working in DVWA), `phase4-attack3-wazuh.png` (the web-attack alerts).
 
-### Attack 4: failed Windows logons and lockout
+### Attack 4: failed Windows logons and lockout — DONE
 
-**Tests:** the Windows agent and the account lockout policy you set in Phase 2 (5 attempts).
+**Tests:** the Windows agent and the account lockout policy set in Phase 2 (5 attempts).
 
-On winserver, create a throwaway local user for the test, then fail its logins from the console or with `runas`:
+On winserver, created a throwaway local account and generated failed logons with the wrong password:
 ```powershell
-net user labtest Password123 /add
-# fail the password five times to trigger the lockout
-1..5 | ForEach-Object { runas /user:labtest cmd 2>$null }   # type a wrong password each time
+net user labtest P@ssw0rdReal1 /add
+# 6 failed network logons with the wrong password -> event 4625, trips the 5-attempt lockout
+1..6 | ForEach-Object { net use \\127.0.0.1\IPC$ /user:labtest WrongPass123 2>$null }
 ```
-(Doing it by hand at the login screen works too and is clearer for a screenshot.)
 
-**Expect:** Windows Security events 4625 (failed logon) and 4740 (account locked), and matching Wazuh alerts. Confirm the lockout with `net user labtest`.
+**Result (detected):** the Windows agent forwarded the Security log and Wazuh raised **rule 60122, "Logon Failure – Unknown user or bad password," Level 5** (groups `authentication_failed`, `windows_security`), matching Windows Event ID 4625. The dashboard showed **2 Authentication failures**, plus `adduser` / `account_changed` alerts from creating the account. The rule view also shows its compliance mappings (PCI DSS 10.2.4/10.2.5, NIST 800-53 AU.14/AC.7, GDPR, HIPAA) and MITRE technique — useful for the Phase 6 control mapping.
 
-**Evidence:** `phase4-attack4-eventlog.png`, `phase4-attack4-wazuh.png`.
+**Note / tuning finding:** only 2 failures registered before the account lockout and connection limits stopped the rest, so the higher-level "multiple authentication failures" correlation rule (Level 12+) did not fire. A production tuning step would be a correlation rule for N failed logons in a short window.
+
+**Evidence:** `phase4-attack4-wazuh.png` (dashboard, Authentication-failure tile), `phase4-attack4-events.png` (the 60122 rule and its compliance mapping).
 
 **Cleanup:** `net user labtest /delete`.
 
-### Attack 5: tampering on the web server
+### Attack 5: tampering on the web server — DONE
 
 **Tests:** auditd (Phase 2 rules) and file integrity monitoring.
 
-On ubuntu-web, simulate what an attacker does after a foothold: add an account and change a watched file.
+On ubuntu-web, simulated post-foothold tampering: added an account and created a file under a watched path.
 ```bash
-sudo useradd -M evil
-echo '# added by test' | sudo tee -a /etc/passwd    # or touch a file under /var/www/html
+sudo useradd -M eviltest                          # modifies /etc/passwd -> auditd watch fires
+echo "backdoor" | sudo tee /etc/tamper-test.conf  # new file in /etc
+sudo systemctl restart wazuh-agent                # force a FIM scan now (syscheck runs every 12h otherwise)
 ```
 
-**Expect:** auditd records the change to `/etc/passwd` (one of your Phase 2 watch rules), and Wazuh raises a syscheck "file modified" alert and an alert for the new user.
+**Result (detected):** Wazuh raised **rule 5902, "New user added to the system," Level 8** and **rule 5901, "New group added to the system," Level 8**, plus **rule 5402, "Successful sudo to ROOT,"** and repeated **rule 80730, "Auditd: SELinux permission check"** — the Phase 2 audit rules firing on the `/etc` activity. All near real-time. The dashboard also showed the PCI DSS compliance mappings (10.2.x) for these alerts.
 
-**Evidence:** `phase4-attack5-wazuh.png`.
+**Note:** the file-integrity (`syscheck`) module did not raise a separate "file added" alert for `/etc/tamper-test.conf`, because the file was created before the agent restart, so the restart's scan folded it into the new baseline instead of flagging it as a change. auditd caught the activity regardless. Finding: FIM alerts on changes made *after* a baseline exists and otherwise scans every 12 hours; adding realtime monitoring for `/var/www/html` would catch web-root tampering immediately.
 
-**Cleanup:** `sudo userdel evil`, undo the file change, confirm syscheck shows it reverted.
+**Evidence:** `phase4-attack5-wazuh.png` (dashboard, auditd/adduser groups + PCI DSS panel), `phase4-attack5-events.png` (the Level 8 "New user added" rule 5902 and the auditd 80730 entries).
+
+**Cleanup:** `sudo userdel eviltest && sudo rm /etc/tamper-test.conf`.
 
 ### Attack 6: stored XSS against DVWA
 
@@ -240,8 +256,8 @@ Fill this in from the attacks above:
 | Port scan | | | | |
 | SSH brute force | | | | |
 | SQL injection | | | | |
-| Windows failed logons / lockout | | | | |
-| File tampering / new user | | | | |
+| Windows failed logons / lockout | Logged | rule 60122 "Logon Failure – bad password", Level 5 (auth failure); plus `adduser`/`account_changed` | Near real-time | Only 2 failures registered before lockout/connection limits, so the Level 12+ "multiple failures" correlation rule did not fire |
+| File tampering / new user | Logged | auditd groups `audit`/`adduser`/`sudo` caught the `/etc/passwd` change | Near real-time | File-integrity (`syscheck`) did not raise a separate "file added" alert — the new file was created before the agent restart, so it folded into the new baseline; auditd caught it anyway |
 | Stored XSS | | | | |
 | Nikto web scan | | | | |
 
