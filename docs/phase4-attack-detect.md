@@ -35,7 +35,7 @@
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Source of all attacks |
 
 
-![Network diagram](Network-diagram.png)
+![Network diagram](screenshots/Network-diagram.png)
 
 ## Decisions
 
