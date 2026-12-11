@@ -53,9 +53,6 @@ Every later step can break something, so backups came first.
 ![Lynis before](../screenshots/phase2-lynis-before.png)
 *Lynis hardening score on ubuntu-web before any changes.*
 
-![Ports before](../screenshots/phase2-ubuntu-ports-before.png)
-*Listening ports and host firewall state before hardening.*
-
 ![Windows baseline before](../screenshots/phase2-win-baseline-before.png)
 *Local password and lockout policy before hardening.*
 
