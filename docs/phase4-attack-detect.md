@@ -35,19 +35,7 @@
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Source of all attacks |
 
 ## Network layout
-
-```mermaid
-flowchart TB
-    FW[OPNsense firewall]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver + wazuh]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web + agent]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
-    ATK -- attacks: 80, 443 only --> DMZ
-    DMZ -. agent traffic: TCP 1514, 1515 only .-> LAN
-    LAN -- admin: dashboard on 443 --> LAN
-```
-
-![Network diagram](network-diagram.png)
+![Network diagram](Network-diagram.png)
 
 ## Decisions
 
