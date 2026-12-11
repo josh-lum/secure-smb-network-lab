@@ -6,10 +6,10 @@
 
 ## Progress
 
-- [ ] Backups taken (disk states from the end of Phase 3)
-- [ ] Wazuh server VM built and installed
-- [ ] Firewall rule added so the web server can reach Wazuh
-- [ ] Agent installed and reporting on ubuntu-web
+- [x] OPNsense snapshot taken before firewall changes (`phase4-start`)
+- [x] Wazuh server VM built and installed (all-in-one, 4.14.11)
+- [x] Firewall rules added so the web server can reach Wazuh (OPT1, 1514/1515)
+- [x] Agent installed and reporting on ubuntu-web (**Active**)
 - [ ] Agent installed and reporting on winserver
 - [ ] Log sources checked (auth logs, Apache logs, file integrity monitoring, Windows Security log)
 - [ ] Attack 1: port scan from Kali
@@ -29,13 +29,25 @@
 | VM | OS | Zone | IP | Role in Phase 4 |
 |---|---|---|---|---|
 | opnsense | OPNsense 26.7 | All zones | WAN 192.168.122.93, LAN 10.0.10.1, DMZ 10.0.20.1, Attacker 10.0.30.1 | Firewall, one new rule for the agents, firewall logs |
-| wazuh | Ubuntu Server | LAN | 10.0.10.251 (static, outside the DHCP pool) | **New:** Wazuh manager, indexer and dashboard |
+| wazuh | Ubuntu Server 26.04 | LAN | 10.0.10.251 (static, outside the DHCP pool) | **New:** Wazuh manager, indexer and dashboard (all-in-one, 4.14.11) |
 | winserver | Windows Server 2025 | LAN | 10.0.10.250 | Wazuh agent, and the admin workstation for the dashboard |
 | ubuntu-web | Ubuntu Server 26.04.1 LTS | DMZ | 10.0.20.10 | Wazuh agent, main attack target (Apache + DVWA) |
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Source of all attacks |
 
 ## Network layout
-![Network diagram](Network-diagram.png)
+
+```mermaid
+flowchart TB
+    FW[OPNsense firewall]
+    FW --- LAN[LAN 10.0.10.0/24<br/>winserver + wazuh]
+    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web + agent]
+    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
+    ATK -- attacks: 80, 443 only --> DMZ
+    DMZ -. agent traffic: TCP 1514, 1515 only .-> LAN
+    LAN -- admin: dashboard on 443 --> LAN
+```
+
+![Network diagram](network-diagram.png)
 
 ## Decisions
 
@@ -53,15 +65,18 @@
 
 ## 2. Build the Wazuh server
 
-**VM:** Ubuntu Server (same ISO as ubuntu-web), 2 vCPU, 4 GB RAM, 40 GB thin disk, on the `lan` network, named `wazuh`.
+**VM:** Ubuntu Server 26.04, on the `lan` network, named `wazuh`. Final sizing **8 GB RAM, 4 vCPU, 40 GB disk** (see Problems and fixes: 4 GB was not enough for the all-in-one dashboard install). To free resources during the install I shut down winserver, ubuntu-web and kali, leaving only OPNsense (for internet) and wazuh running.
 
-**Network:** static address 10.0.10.251/24, gateway 10.0.10.1, DNS 10.0.10.1. It is outside the DHCP pool (10.0.10.41 to 10.0.10.245).
+**Network:** set a static address during the Ubuntu install — 10.0.10.251/24, gateway 10.0.10.1, DNS 10.0.10.1 — which is outside the DHCP pool (10.0.10.41 to 10.0.10.245). Installed OpenSSH server so the box can be managed from winserver.
 
-**Install** with the all-in-one installer from the official Wazuh quickstart documentation. The VM reaches the internet through the LAN outbound web rules. Follow the current version of that page rather than copying a command from here, since the version number changes.
-- The installer prints the dashboard admin password **once** at the end. It goes into a password manager, never the repo or a screenshot.
-- Open the dashboard from winserver at `https://10.0.10.251` and accept the certificate warning.
+**Install** (all-in-one: manager + indexer + dashboard on one host), from the Wazuh quickstart. The current stable URL is version-pinned — the generic `4.x` path now returns Access Denied:
+```bash
+curl -sO https://packages.wazuh.com/4.14/wazuh-install.sh
+sudo bash ./wazuh-install.sh -a -i
+```
+The `-i` skips the hardware check (Ubuntu 26.04 is newer than Wazuh's listed support, and the RAM check reads a hair under 4 GB). The installer prints the dashboard admin password **once** at the end (also retrievable with `sudo tar -O -xvf wazuh-install-files.tar wazuh-install-files/wazuh-passwords.txt`). It goes in a password manager, never the repo or a pushed screenshot.
 
-**Host firewall on the Wazuh VM (UFW):** default deny incoming, allow 22 from 10.0.10.250 only, allow 443 from the LAN, allow 1514 and 1515 (TCP) from 10.0.10.250 and 10.0.20.10.
+Opened the dashboard from winserver at `https://10.0.10.251` (accept the self-signed warning) and logged in as `admin`.
 
 ![Wazuh dashboard](../screenshots/phase4-wazuh-dashboard.png)
 *Wazuh dashboard reachable from winserver.*
@@ -77,12 +92,14 @@
 
 Use typed addresses rather than aliases, as in Phase 2. Take a snapshot first, then apply.
 
-**ubuntu-web agent:** from the dashboard's "Deploy new agent" page, generate the install commands for Linux (DEB, amd64) with the manager address 10.0.10.251, run them on ubuntu-web, start the agent, and check it appears as **Active**.
+**Rule order matters.** The OPT1 allow rules must sit **above** the "DMZ to LAN blocked" rule. On the first attempt they were below it, so the block matched first and the agent could not enroll (see Problems and fixes).
 
-**winserver agent:** from the same page, generate the Windows command or download the MSI, set the manager to 10.0.10.251, install, and start the service. Same subnet, so no firewall rule is needed.
+**ubuntu-web agent (done):** from the dashboard's "Deploy new agent" page, generated the Linux (DEB, amd64) commands with manager `10.0.10.251` and agent name `ubuntu-web`, ran them over SSH from winserver, and started the service. After fixing the rule order, it enrolled and shows **Active**.
+
+**winserver agent (to do):** from the same page, generate the Windows command or MSI, set the manager to 10.0.10.251, install, and start the service. Same subnet as the manager, so no firewall rule is needed.
 
 ![Agents active](../screenshots/phase4-agents-active.png)
-*Both agents showing as Active in the dashboard.*
+*The ubuntu-web agent reporting as Active in the dashboard.*
 
 ## 4. Check the log sources
 
@@ -261,12 +278,39 @@ Then:
 |---|---|---|
 | winserver (before Phase 4) | Shut down, copy qcow2 (`winserver-phase3-done.qcow2`) | [ ] |
 | ubuntu-web (before Phase 4) | Shut down, copy qcow2 (`ubuntu-web-phase3-done.qcow2`) | [ ] |
-| opnsense | libvirt snapshot `phase4-start` | [ ] |
+| opnsense | libvirt snapshot `phase4-start` | Done |
 | wazuh (after setup) | Shut down, copy qcow2 (`wazuh-phase4-done.qcow2`) | [ ] |
 
 ## Problems and fixes
 
-*Filled in as problems come up during the phase.*
+**Wazuh install URL returned Access Denied**
+- **Symptom:** `curl -sO https://packages.wazuh.com/4.x/wazuh-install.sh` returned an S3 `AccessDenied` XML page instead of the script.
+- **Diagnosis:** The generic `4.x` path is no longer served; the install script lives under a version-pinned path.
+- **Fix:** Used the current stable path, `https://packages.wazuh.com/4.14/wazuh-install.sh`. (Also: the flag is a capital `-O` to save to a file; a lowercase `-o`/`-0` dumps to the screen or picks the wrong option.)
+
+**Dashboard install failed — disk full**
+- **Symptom:** The indexer and manager installed, then the dashboard step failed with `cannot copy extracted data ... a disk full error`, and the installer rolled everything back. Bumping RAM did not help.
+- **Diagnosis:** The VM had a 40 GB virtual disk, but Ubuntu's guided LVM install only allocated ~18.5 GB to the root volume and left the rest of the volume group unused. The dashboard's files did not fit.
+- **Fix:** Extended the root logical volume to use the whole disk, then re-ran the installer:
+  ```bash
+  sudo lvextend -l +100%FREE /dev/ubuntu-vg/ubuntu-lv
+  sudo resize2fs /dev/ubuntu-vg/ubuntu-lv
+  sudo bash ./wazuh-install.sh -a -i -o
+  ```
+  **Lesson:** check actual free space (`df -h /`), not just the virtual disk size — a "disk full" error is not always a memory problem.
+
+**Dashboard install also needed more RAM**
+- **Symptom:** At 4 GB RAM the all-in-one install was unstable at the dashboard step (indexer + manager + dashboard all running at once).
+- **Fix:** Shut the VM down and raised it to 8 GB RAM / 4 vCPU in virt-manager, which is Wazuh's recommended size for this deployment.
+
+**Agent could not enroll (firewall rule order)**
+- **Symptom:** The ubuntu-web agent installed and started, but the dashboard showed no agents. Its log repeated `ERROR: (1208): Unable to connect to enrollment service at '[10.0.10.251]:1515'`.
+- **Diagnosis:** The firewall Live View showed the agent's 1515 traffic hitting the "DMZ to LAN blocked" rule. The OPT1 allow rules for 1514/1515 were below that block rule, and OPNsense matches top-down, first match wins.
+- **Fix:** Moved the two allow rules above the "DMZ to LAN blocked" rule and applied. The agent (retrying every few seconds) enrolled within a minute and showed **Active**. Same lesson as Phase 2: allow before deny, and read the log label.
+
+**Could not paste into the Windows VM**
+- **Symptom:** Needed the long random admin password in winserver's browser, but host-to-VM paste did not work (no SPICE guest tools installed).
+- **Fix:** Clipboard works *within* the VM, so I SSH'd from winserver to the Wazuh box, printed the password there, and copied it inside winserver to paste into the browser.
 
 ## Result and takeaway
 
