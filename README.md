@@ -32,7 +32,7 @@ The lab is split into three isolated zones behind one firewall, so an attacker w
 
 - [x] **Phase 1 — Build.** Zones, segmentation, firewall rules, first attack/block tests ([write-up](docs/phase1-build.md))
 - [x] **Phase 2 — Harden.** Baselines, host and firewall hardening, before/after measurements ([write-up](docs/phase2-harden.md))
-- [ ] **Phase 3 — Vulnerability management.** Scan, prioritize, remediate, rescan ([write-up](docs/phase3-vuln-mgmt.md))
+- [x] **Phase 3 — Vulnerability management.** Scan, prioritize, remediate, rescan ([write-up](docs/phase3-vuln-mgmt.md))
 - [ ] **Phase 4 — Attack and detect.** Controlled attacks from Kali, detection in Wazuh ([write-up](docs/phase4-attack-detect.md))
 - [ ] **Phase 5 — Incident response.** One incident handled end to end, full report ([write-up](docs/phase5-incident-response.md))
 - [ ] **Phase 6 — Governance and risk.** Risk register, policies, control mapping ([write-up](docs/phase6-governance.md))
