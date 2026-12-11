@@ -10,7 +10,7 @@
 - [x] Wazuh server VM built and installed (all-in-one, 4.14.11)
 - [x] Firewall rules added so the web server can reach Wazuh (OPT1, 1514/1515)
 - [x] Agent installed and reporting on ubuntu-web (**Active**)
-- [ ] Agent installed and reporting on winserver
+- [x] Agent installed and reporting on winserver
 - [ ] Log sources checked (auth logs, Apache logs, file integrity monitoring, Windows Security log)
 - [ ] Attack 1: port scan from Kali
 - [ ] Attack 2: SSH brute force on a weak test account
