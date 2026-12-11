@@ -161,8 +161,8 @@ Not every finding gets fixed. These are decisions, not oversights.
 | Item | Method | Status |
 |---|---|---|
 | ubuntu-web (end of Phase 2) | `ubuntu-web-phase2-done.qcow2` | Done |
-| winserver-dc (before installing the scanner) | Shut down, copy qcow2 (`winserver-phase2-done.qcow2`) | [ ] |
-| ubuntu-web (after fixes) | Shut down, copy qcow2 (`ubuntu-web-phase3-done.qcow2`) | [ ] |
+| winserver-dc (before installing the scanner) | Shut down, copy qcow2 (`winserver-phase2-done.qcow2`) | Done |
+| ubuntu-web (after fixes) | Shut down, copy qcow2 (`ubuntu-web-phase3-done.qcow2`) | [] |
 
 ## Problems and fixes
 
