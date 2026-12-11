@@ -38,7 +38,7 @@ flowchart TB
     ATK -. blocked during containment .-x DMZ
 ```
 
-![Network diagram](network-diagram.png)
+![Network diagram](../screenshots/Network-diagram.png)
 
 ## Decisions
 
