@@ -123,7 +123,13 @@ Two write-up points:
 - The **firewall is the detector for recon.** Almost nothing reaches the host, so the Wazuh agent on ubuntu-web barely sees the scan — the firewall log is the evidence. (If I forwarded OPNsense syslog to Wazuh, the SIEM would see it too; I did not set that up.)
 - nmap's version detection returned only "Apache httpd" with **no version number** — the Phase 2 `ServerTokens Prod` hardening holding even against active fingerprinting.
 
-**Evidence:** `phase4-attack1-portscan.png` (nmap output: 65,533 filtered, 80/443 open), `phase4-attack1-firewall.png` (Live View, the blocked probes).
+**Evidence:**
+
+![nmap port scan from Kali](../screenshots/phase4-attack1-portscan.png)
+*From Kali: 65,533 ports filtered, only 80 and 443 open, and "Apache httpd" with no version.*
+
+![Firewall blocking the scan](../screenshots/phase4-attack1-firewall.png)
+*OPNsense Live View: the scan's probes to every other port blocked by the default deny.*
 
 ### Attack 2: SSH brute force on a throwaway account — DONE
 
@@ -150,7 +156,16 @@ Until both were opened, hydra just timed out — the host never saw a single att
 
 **Result (detected):** hydra's failures reached sshd, and **fail2ban banned Kali (`10.0.30.10`) after the first several** — `fail2ban-client status sshd` showed **9 total failed, 1 banned**, and hydra finished with "0 valid password found" because the ban cut it off before it reached the real password. Wazuh logged **9 authentication failures** on the ubuntu-web agent (`sshd: authentication failed` / `sshd: Attempt to login using a non-existent user`, plus the brute-force correlation rule ~5712).
 
-**Evidence:** `phase4-attack2-hydra.png` (hydra), `phase4-attack2-fail2ban.png` (the ban), `phase4-attack2-wazuh.png` (9 auth failures in the SIEM).
+**Evidence:**
+
+![hydra brute force from Kali](../screenshots/phase4-attack2-hydra.png)
+*From Kali: hydra runs out with "0 valid password found" — fail2ban cut it off.*
+
+![fail2ban ban](../screenshots/phase4-attack2-fail2ban.png)
+*On ubuntu-web: fail2ban shows 9 total failed and 10.0.30.10 banned.*
+
+![Wazuh authentication failures](../screenshots/phase4-attack2-wazuh.png)
+*In Wazuh: 9 authentication failures on the ubuntu-web agent.*
 
 **Cleanup:** removed `labtest`, the `Match User labtest` block, the temporary UFW allow, and the temporary OPT2 rule (section 7).
 
@@ -172,7 +187,16 @@ dumped every username and its **MD5 password hash** straight into the page — a
 
 **Result (detected):** both injections went through the URL query string (GET), which the Apache access log records, so Wazuh flagged them. The dashboard showed **"SQL injection attempt" fired 213 times** (the `sql_injection` / `web` / `attack` groups), with PCI DSS **6.5.1** (injection) mapping. The high count includes the sqlmap payload barrage from the failed run — so the SIEM caught the automated tool too, even though it did not "succeed."
 
-**Evidence:** `phase4-attack3-sqli.png` (`1' OR '1'='1` returning all users), `phase4-attack3-dump.png` (the UNION query dumping password hashes), `phase4-attack3-wazuh.png` (213 SQL injection alerts).
+**Evidence:**
+
+![SQL injection returning all users](../screenshots/phase4-attack3-sqli.png)
+*In DVWA: `1' OR '1'='1` returns all five users instead of one.*
+
+![SQL injection dumping password hashes](../screenshots/phase4-attack3-dump.png)
+*The UNION injection dumps every username and MD5 password hash.*
+
+![Wazuh SQL injection alerts](../screenshots/phase4-attack3-wazuh.png)
+*In Wazuh: "SQL injection attempt" fired 213 times, mapped to PCI DSS 6.5.1.*
 
 ### Attack 4: failed Windows logons and lockout — DONE
 
@@ -189,7 +213,13 @@ net user labtest P@ssw0rdReal1 /add
 
 **Note / tuning finding:** only 2 failures registered before the account lockout and connection limits stopped the rest, so the higher-level "multiple authentication failures" correlation rule (Level 12+) did not fire. A production tuning step would be a correlation rule for N failed logons in a short window.
 
-**Evidence:** `phase4-attack4-wazuh.png` (dashboard, Authentication-failure tile), `phase4-attack4-events.png` (the 60122 rule and its compliance mapping).
+**Evidence:**
+
+![Wazuh Windows authentication failures](../screenshots/phase4-attack4-wazuh.png)
+*In Wazuh: the Authentication-failure tile and the Windows alert groups.*
+
+![Rule 60122 with compliance mapping](../screenshots/phase4-attack4-events.png)
+*Rule 60122 "Logon Failure," Level 5, matching Event 4625, with its PCI DSS / NIST 800-53 / MITRE mappings.*
 
 **Cleanup:** `net user labtest /delete`.
 
@@ -208,7 +238,13 @@ sudo systemctl restart wazuh-agent                # force a FIM scan now (sysche
 
 **Note:** the file-integrity (`syscheck`) module did not raise a separate "file added" alert for `/etc/tamper-test.conf`, because the file was created before the agent restart, so the restart's scan folded it into the new baseline instead of flagging it as a change. auditd caught the activity regardless. Finding: FIM alerts on changes made *after* a baseline exists and otherwise scans every 12 hours; adding realtime monitoring for `/var/www/html` would catch web-root tampering immediately.
 
-**Evidence:** `phase4-attack5-wazuh.png` (dashboard, auditd/adduser groups + PCI DSS panel), `phase4-attack5-events.png` (the Level 8 "New user added" rule 5902 and the auditd 80730 entries).
+**Evidence:**
+
+![Wazuh tampering alerts](../screenshots/phase4-attack5-wazuh.png)
+*In Wazuh: the auditd / adduser / sudo groups fired, with the PCI DSS panel.*
+
+![New user added, Level 8](../screenshots/phase4-attack5-events.png)
+*Events: rule 5902 "New user added to the system" (Level 8) and the auditd 80730 entries.*
 
 **Cleanup:** `sudo userdel eviltest && sudo rm /etc/tamper-test.conf`.
 
@@ -222,7 +258,13 @@ sudo systemctl restart wazuh-agent                # force a FIM scan now (sysche
 
 **Finding (a strong one):** log-based detection catches injection in URLs (GET) but misses payloads in POST bodies, like stored XSS. Full coverage needs request-body inspection or a WAF (ModSecurity) — which Phase 2 deliberately left off so DVWA stays attackable.
 
-**Evidence:** `phase4-attack6-xss.png` (the stored-XSS popup firing), `phase4-attack6-wazuh.png` (the reflected-XSS alert in Wazuh).
+**Evidence:**
+
+![Stored XSS popup firing](../screenshots/phase4-attack6-xss.png)
+*The stored-XSS payload executes in the browser (fires on every page view).*
+
+![Wazuh reflected-XSS alert](../screenshots/phase4-attack6-wazuh.png)
+*In Wazuh: the reflected XSS (GET, in the URL) flagged as a cross-site-scripting alert — the stored one in the POST body produced no alert.*
 
 ### Attack 7: Nikto web scan — DONE
 
@@ -237,7 +279,13 @@ nikto -h http://10.0.20.10
 
 The contrast is the lesson: a noisy scanner is trivially easy to detect, even when the hardening means it finds little.
 
-**Evidence:** `phase4-attack7-nikto.png` (8,216 requests, 4 findings, no version banner), `phase4-attack7-wazuh.png` (the Wazuh detection overview — web_scan/recon spike and the Level-12+ alerts).
+**Evidence:**
+
+![Nikto scan from Kali](../screenshots/phase4-attack7-nikto.png)
+*From Kali: 8,216 requests in 7 seconds, only 4 findings, "Server: Apache" with no version.*
+
+![Wazuh detection overview](../screenshots/phase4-attack7-wazuh.png)
+*In Wazuh: the full detection overview — web_scan / recon groups, 4 Level-12+ alerts, and the web-attack picture mapped to PCI DSS.*
 
 ## 6. Detection results and gaps
 
