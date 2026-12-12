@@ -10,17 +10,17 @@
 - [x] Wazuh server VM built and installed (all-in-one, 4.14.11)
 - [x] Firewall rules added so the web server can reach Wazuh (OPT1, 1514/1515)
 - [x] Agent installed and reporting on ubuntu-web (**Active**)
-- [ ] Agent installed and reporting on winserver
-- [ ] Log sources checked (auth logs, Apache logs, file integrity monitoring, Windows Security log)
-- [ ] Attack 1: port scan from Kali
-- [ ] Attack 2: SSH brute force on a weak test account
-- [ ] Attack 3: SQL injection against DVWA
+- [x] Agent installed and reporting on winserver (**Active**)
+- [x] Log sources confirmed (auth, Apache, auditd, file integrity, Windows Security — verified as attacks fired)
+- [x] Attack 1: port scan from Kali (detected at firewall)
+- [x] Attack 2: SSH brute force (detected; fail2ban banned the attacker)
+- [x] Attack 3: SQL injection against DVWA (detected)
 - [x] Attack 4: failed Windows logons and account lockout (detected)
 - [x] Attack 5: tampering on the web server (new user, changed file) (detected)
-- [ ] Attack 6: stored XSS against DVWA
-- [ ] Attack 7: Nikto web scan
-- [ ] Detection results recorded and gaps listed
-- [ ] Temporary accounts, rules and settings removed and checked
+- [x] Attack 6: XSS against DVWA (stored exploited; reflected detected)
+- [x] Attack 7: Nikto web scan (detected)
+- [x] Detection results recorded and gaps listed
+- [x] Temporary accounts, rules and settings removed and checked
 
 **Order of work:** sections 1 to 4 (build the monitoring), then the attacks in section 5, then sections 6 and 7.
 
@@ -35,17 +35,6 @@
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Source of all attacks |
 
 ## Network layout
-
-```mermaid
-flowchart TB
-    FW[OPNsense firewall]
-    FW --- LAN[LAN 10.0.10.0/24<br/>winserver + wazuh]
-    FW --- DMZ[DMZ 10.0.20.0/24<br/>ubuntu-web + agent]
-    FW --- ATK[Attacker 10.0.30.0/24<br/>kali-attacker]
-    ATK -- attacks: 80, 443 only --> DMZ
-    DMZ -. agent traffic: TCP 1514, 1515 only .-> LAN
-    LAN -- admin: dashboard on 443 --> LAN
-```
 
 ![Network diagram](../screenshots/Network-diagram.png)
 
@@ -119,68 +108,71 @@ To add a log to the Linux agent, edit `/var/ossec/etc/ossec.conf` on ubuntu-web,
 
 Each attack is a single, deliberate action from Kali (10.0.30.10) against my own VM. I run it, then find it in the Wazuh dashboard and note the rule and how long it took. All tools below are pre-installed on Kali.
 
-### Attack 1: port scan
+### Attack 1: port scan — DONE
 
-**Tests:** can the monitoring (and the firewall log) see reconnaissance?
+**Tests:** can the firewall (and the SIEM) see reconnaissance?
 
 From Kali:
 ```bash
-# full service scan of the web server (only 80 and 443 are allowed through)
 nmap -sV -p- 10.0.20.10
-
-# a louder scan that also hits closed/filtered ports, to generate firewall drops
-nmap -sS -T4 -p 1-1000 10.0.20.10
 ```
 
-**Expect:** the firewall Live View shows most ports hitting the DMZ rules, and the web server's agent may raise a connection-rate alert. The main evidence here is the firewall log, since the scan mostly never reaches the host. Note which ports answered (80, 443) versus were filtered.
+**Result (detected at the firewall):** nmap reported **65,533 ports filtered, only 80 and 443 open**. The OPNsense Live View filled with blocked rows from `10.0.30.10` to `10.0.20.10` on every other port, labelled "Default deny / state violation rule" — the attacker zone can only reach the two web ports, everything else falls through to the default deny.
 
-**Evidence:** `phase4-attack1-portscan.png` (Kali output), `phase4-attack1-firewall.png` (firewall log).
+Two write-up points:
+- The **firewall is the detector for recon.** Almost nothing reaches the host, so the Wazuh agent on ubuntu-web barely sees the scan — the firewall log is the evidence. (If I forwarded OPNsense syslog to Wazuh, the SIEM would see it too; I did not set that up.)
+- nmap's version detection returned only "Apache httpd" with **no version number** — the Phase 2 `ServerTokens Prod` hardening holding even against active fingerprinting.
 
-### Attack 2: SSH brute force on a throwaway account
+**Evidence:** `phase4-attack1-portscan.png` (nmap output: 65,533 filtered, 80/443 open), `phase4-attack1-firewall.png` (Live View, the blocked probes).
+
+### Attack 2: SSH brute force on a throwaway account — DONE
 
 **Tests:** fail2ban (Phase 2) and Wazuh's SSH brute-force rules.
 
-**Setup (temporary, reversed in section 7).** On ubuntu-web, create a disposable account with a weak password and allow it to log in, so the test has something to hammer. SSH is key-only, so temporarily permit password login for this one account:
+**Setup (temporary, reversed in section 7).** On ubuntu-web, created a disposable account with a weak password and allowed password login for just that account (SSH is otherwise key-only):
 ```bash
 sudo useradd -m -s /bin/bash labtest
 echo 'labtest:Password123' | sudo chpasswd
-# allow password auth for just this user, at the end of the sshd config
 printf '\nMatch User labtest\n    PasswordAuthentication yes\n' | sudo tee -a /etc/ssh/sshd_config.d/00-hardening.conf
 sudo systemctl restart ssh
 ```
-Also add a temporary firewall rule so Kali (attacker zone) can reach the web server on 22 for the duration (OPT2 → 10.0.20.10 port 22), and remove it after. Note the time you add it.
-
-From Kali, run the brute force with a small wordlist so it stays quick:
+Then ran hydra from Kali against a short wordlist:
 ```bash
-# make a short list that ends on the real password so you see a success too
-printf 'wrong1\nwrong2\nletmein\nPassword123\n' > /tmp/wl.txt
-hydra -l labtest -P /tmp/wl.txt ssh://10.0.20.10 -t 4
+printf 'wrong1\nwrong2\nletmein\nadmin\nPassword123\n' > /tmp/pw.txt
+hydra -l labtest -P /tmp/pw.txt ssh://10.0.20.10 -t 4
 ```
 
-**Expect:** fail2ban bans Kali's address after the configured number of failures, and Wazuh raises a rule in the SSH brute-force group (several level-10 alerts, then a "multiple authentication failures" rule). Check the ban with `sudo fail2ban-client status sshd`.
+**Defense in depth got in the way first (a good finding).** Reaching SSH from the attacker zone meant getting through **two** firewalls, not one:
+- the perimeter (OPNsense OPT2) needed a temporary rule to allow `10.0.30.10 → 10.0.20.10:22`, and
+- the **host firewall (UFW)** on ubuntu-web only allowed SSH from the LAN subnet (Phase 2), so it dropped Kali even after OPNsense passed the traffic.
 
-**Evidence:** `phase4-attack2-hydra.png`, `phase4-attack2-wazuh.png`, `phase4-attack2-fail2ban.png`.
+Until both were opened, hydra just timed out — the host never saw a single attempt (`fail2ban-client` showed 0 failures), which is exactly how I confirmed the traffic was being dropped before sshd, not by fail2ban. After adding a temporary UFW allow for `10.0.30.10` to port 22, the attempts landed.
 
-**Cleanup:** `sudo deluser --remove-home labtest`, remove the `Match User labtest` block, restart ssh, unban Kali (`sudo fail2ban-client set sshd unbanip 10.0.30.10`), and remove the temporary port 22 firewall rule. Verify password login is off again.
+**Result (detected):** hydra's failures reached sshd, and **fail2ban banned Kali (`10.0.30.10`) after the first several** — `fail2ban-client status sshd` showed **9 total failed, 1 banned**, and hydra finished with "0 valid password found" because the ban cut it off before it reached the real password. Wazuh logged **9 authentication failures** on the ubuntu-web agent (`sshd: authentication failed` / `sshd: Attempt to login using a non-existent user`, plus the brute-force correlation rule ~5712).
 
-### Attack 3: SQL injection against DVWA
+**Evidence:** `phase4-attack2-hydra.png` (hydra), `phase4-attack2-fail2ban.png` (the ban), `phase4-attack2-wazuh.png` (9 auth failures in the SIEM).
 
-**Tests:** whether the Apache logs and Wazuh web rules show web-application attacks. DVWA is the deliberately vulnerable app from Phase 2, running at security level **low**.
+**Cleanup:** removed `labtest`, the `Match User labtest` block, the temporary UFW allow, and the temporary OPT2 rule (section 7).
 
-From Kali, in a browser or with `curl`, against the SQL Injection page. Classic test inputs in the `id` field:
+### Attack 3: SQL injection against DVWA — DONE
+
+**Tests:** whether the Apache logs and Wazuh web rules show web-application attacks. DVWA from Phase 2, at security level **low**.
+
+**Manual injection (what actually proved it).** In the DVWA SQL Injection page, User ID box:
 ```
 1' OR '1'='1
-1' UNION SELECT user, password FROM users-- -
 ```
-Or drive it from the command line with the session cookie from a logged-in DVWA session:
-```bash
-sqlmap -u "http://10.0.20.10/dvwa/vulnerabilities/sqli/?id=1&Submit=Submit" \
-  --cookie="PHPSESSID=<your session>; security=low" --batch --dbs
+returned **all five users** instead of one, and:
 ```
+1' UNION SELECT user, password FROM users -- -
+```
+dumped every username and its **MD5 password hash** straight into the page — a full credential compromise.
 
-**Expect:** the Apache access log fills with requests carrying SQL in the query string, and Wazuh's web rules flag "SQL injection attempt" or "common web attack". sqlmap also generates a burst of requests that may trigger a request-rate rule.
+**sqlmap note:** I also tried `sqlmap` from the command line, but it reported "not injectable." The cause was the session cookie — sqlmap was getting the same (login) page for every payload, so it saw no true/false difference. The manual injection is better evidence anyway: it is the actual vulnerability being exploited, and it hits the same Apache access log Wazuh reads.
 
-**Evidence:** `phase4-attack3-sqli.png` (the injection working in DVWA), `phase4-attack3-wazuh.png` (the web-attack alerts).
+**Result (detected):** both injections went through the URL query string (GET), which the Apache access log records, so Wazuh flagged them. The dashboard showed **"SQL injection attempt" fired 213 times** (the `sql_injection` / `web` / `attack` groups), with PCI DSS **6.5.1** (injection) mapping. The high count includes the sqlmap payload barrage from the failed run — so the SIEM caught the automated tool too, even though it did not "succeed."
+
+**Evidence:** `phase4-attack3-sqli.png` (`1' OR '1'='1` returning all users), `phase4-attack3-dump.png` (the UNION query dumping password hashes), `phase4-attack3-wazuh.png` (213 SQL injection alerts).
 
 ### Attack 4: failed Windows logons and lockout — DONE
 
@@ -220,21 +212,19 @@ sudo systemctl restart wazuh-agent                # force a FIM scan now (sysche
 
 **Cleanup:** `sudo userdel eviltest && sudo rm /etc/tamper-test.conf`.
 
-### Attack 6: stored XSS against DVWA
+### Attack 6: XSS against DVWA — DONE
 
-**Tests:** whether the Apache logs and Wazuh web rules catch cross-site scripting. Stored XSS is the strongest version, because DVWA saves the payload to the database, so it runs for every later visitor, not just the attacker.
+**Tests:** whether the Apache logs and Wazuh web rules catch cross-site scripting — and where log-based detection has a blind spot.
 
-In DVWA at security level **low**, open **XSS (Stored)** (the guestbook-style form) and submit a script payload in the message field:
-```
-<script>alert(document.cookie)</script>
-```
-Reload the page, and the script runs on each view. For a reflected version, the **XSS (Reflected)** page takes the payload in the `name` query string, which also shows plainly in the Apache access log.
+**Stored XSS (exploited, but a detection gap).** In DVWA → **XSS (Stored)**, submitted `<script>alert(document.cookie)</script>` in the message box. It saved and the alert fired on every page load (the persistence point). **But Wazuh did not alert on it** — the payload went in the **POST body**, and Apache's access log only records the request line (method + URL), not the body. So log-based detection on the access log never sees a stored-XSS payload.
 
-**Expect:** the Apache access and error logs show the request carrying the `<script>` payload, and Wazuh's web rules flag a cross-site scripting or common-web-attack alert. Note that the stored payload fires again whenever the page is viewed, which is the persistence point.
+**Reflected XSS (detected).** DVWA → **XSS (Reflected)**, same payload in the Name box. This is a GET, so the `<script>` lands in the URL query string, gets written to the access log, and Wazuh flagged it as **XSS (Cross Site Scripting)** right away.
 
-**Evidence:** `phase4-attack6-xss.png` (the alert box firing in DVWA), `phase4-attack6-wazuh.png` (the web-attack alert).
+**Finding (a strong one):** log-based detection catches injection in URLs (GET) but misses payloads in POST bodies, like stored XSS. Full coverage needs request-body inspection or a WAF (ModSecurity) — which Phase 2 deliberately left off so DVWA stays attackable.
 
-### Attack 7: Nikto web scan
+**Evidence:** `phase4-attack6-xss.png` (the stored-XSS popup firing), `phase4-attack6-wazuh.png` (the reflected-XSS alert in Wazuh).
+
+### Attack 7: Nikto web scan — DONE
 
 **Tests:** detection of an automated web vulnerability scanner, which is loud by design.
 
@@ -243,9 +233,11 @@ From Kali:
 nikto -h http://10.0.20.10
 ```
 
-**Expect:** Nikto sends hundreds of requests probing for known files, old software and misconfigurations, so the Apache access log fills quickly and Wazuh raises web-scan or repeated-error rules (many 404s in a short window). This is a good contrast with the quiet single requests of the XSS and SQLi tests: a scanner is easy to detect precisely because it is noisy.
+**Result (detected):** Nikto sent **8,216 requests in 7 seconds** but reported only **4 minor findings** (missing security headers, allowed HTTP methods). Two points: it saw "Server: Apache" with **no version** (Phase 2 hardening again), and a hardened server gives a loud scanner almost nothing. The burst lit up Wazuh on the ubuntu-web agent — the detection overview showed **13,211 alerts** with the `web_scan` and `recon` groups, plus **4 Level-12+ (high-severity) alerts** and the full web-attack picture (XSS, SQL injection, common web attack) mapped to PCI DSS 6.5.1 / 6.5.7 / 11.4.
 
-**Evidence:** `phase4-attack7-nikto.png` (Kali output), `phase4-attack7-wazuh.png` (the alerts).
+The contrast is the lesson: a noisy scanner is trivially easy to detect, even when the hardening means it finds little.
+
+**Evidence:** `phase4-attack7-nikto.png` (8,216 requests, 4 findings, no version banner), `phase4-attack7-wazuh.png` (the Wazuh detection overview — web_scan/recon spike and the Level-12+ alerts).
 
 ## 6. Detection results and gaps
 
@@ -253,25 +245,47 @@ Fill this in from the attacks above:
 
 | Attack | Blocked, logged, or both | Alert (rule and level) | Time to alert | Notes |
 |---|---|---|---|---|
-| Port scan | | | | |
-| SSH brute force | | | | |
-| SQL injection | | | | |
+| Port scan (nmap) | Blocked at firewall | OPNsense "Default deny / state violation" on all ports but 80/443 | Real-time (firewall log) | Host barely sees it; firewall is the detector. No OPNsense→Wazuh syslog forwarding set up |
+| SSH brute force (hydra) | Blocked + logged | fail2ban banned `10.0.30.10` (9 failed, 1 banned); Wazuh 9 auth-failure alerts + brute-force rule ~5712 | Real-time | Needed to open both OPNsense OPT2 and host UFW to even reach SSH — defense in depth |
+| SQL injection (manual + sqlmap) | Logged | "SQL injection attempt" ×213 (group `sql_injection`), PCI DSS 6.5.1 | Real-time | Dumped all users + password hashes; SIEM also caught the sqlmap barrage |
 | Windows failed logons / lockout | Logged | rule 60122 "Logon Failure – bad password", Level 5 (auth failure); plus `adduser`/`account_changed` | Near real-time | Only 2 failures registered before lockout/connection limits, so the Level 12+ "multiple failures" correlation rule did not fire |
 | File tampering / new user | Logged | auditd groups `audit`/`adduser`/`sudo` caught the `/etc/passwd` change | Near real-time | File-integrity (`syscheck`) did not raise a separate "file added" alert — the new file was created before the agent restart, so it folded into the new baseline; auditd caught it anyway |
-| Stored XSS | | | | |
-| Nikto web scan | | | | |
+| Stored XSS | **Not detected** | — (none) | — | Payload in the POST body; Apache access log records only the request line, so log-based detection misses it |
+| Reflected XSS | Logged | "XSS (Cross Site Scripting)" web-attack rule | Real-time | GET payload in the URL, so the access log captured it |
+| Nikto web scan | Logged | `web_scan` / `recon` groups, multiple 400/404 rules, 4 Level-12+ alerts | Real-time | 8,216 requests in 7s; loud scanners are easy to detect |
 
-Then:
-- **Missed or late detections:** list each and the likely reason (log not monitored, rule does not match this format, delay).
-- **Noise:** alerts that fired but did not matter.
-- **One tuning change:** adjust one rule or add one custom rule (for example, raise the level of the DVWA SQLi alert, or add a rule for the `evil` user), and show the before and after.
-- **Active response (optional, decided in Phase 5):** Wazuh can block a source automatically. I note whether to turn it on.
+**Missed or weak detections:**
+- **Stored XSS was not detected** — the payload was in the POST body, which the Apache access log does not record. Log-based detection only sees GET payloads in the URL. Fix: add request-body inspection / a WAF (ModSecurity).
+- **Port scan is invisible to the SIEM** — the firewall blocks it before it reaches the host, so only the firewall log has it. Fix: forward OPNsense syslog to Wazuh so network-level events show in one place.
+- **File-integrity "file added" did not fire** for the tampering test — the file predated the agent restart's baseline, and syscheck otherwise scans every 12h. Fix: enable realtime FIM on `/var/www/html` and `/etc`.
+- **Brute-force / lockout correlation did not reach Level 12+** in the Windows test because only a few failures registered before lockout. Fix: a correlation rule tuned to this environment's thresholds.
+
+**Noise:** the SQL-injection count (213) and Nikto (thousands of alerts) are high because automated tools fire many requests; useful for detection, but in production these would be grouped/rate-limited to avoid alert fatigue.
+
+**Tuning change made:** [optional — e.g. raise the stored-XSS coverage by adding `/var/www/html` to realtime FIM, or add a custom rule. Record the before/after if done.]
+
+**Active response (decided in Phase 5):** Wazuh can auto-ban a source. fail2ban already does this for SSH; whether to extend active response to web attacks is decided in the incident-response phase.
 
 ## 7. Clean up and verify
 
-- Remove every temporary account (`labtest`, `evil`), temporary firewall rule, and the temporary SSH password setting.
-- Re-run the Phase 2 segmentation checks to confirm the DMZ still cannot reach the LAN except for the two agent rules, and that SSH from the attacker zone is blocked again.
-- Confirm the hardened settings on ubuntu-web are back (UFW rules, key-only SSH), and that fail2ban has no stale bans.
+Returned the lab to its hardened state after the attacks.
+
+```bash
+# on ubuntu-web
+sudo deluser --remove-home labtest
+sudo userdel eviltest; sudo rm -f /etc/tamper-test.conf
+sudo sed -i '/Match User labtest/,/PasswordAuthentication yes/d' /etc/ssh/sshd_config.d/00-hardening.conf
+sudo systemctl restart ssh
+sudo ufw delete allow from 10.0.30.10 to any port 22 proto tcp
+sudo systemctl disable --now serial-getty@ttyS0.service
+```
+```powershell
+# on winserver
+net user labtest /delete
+```
+In OPNsense, deleted the temporary OPT2 "TEMP brute-force test" rule (port 22) and applied.
+
+**Verify:** key-only SSH is back (password login off), the attacker zone can no longer reach port 22, UFW no longer allows `10.0.30.10`, the serial console is disabled again, and no temporary accounts remain.
 
 ![Cleanup verified](../screenshots/phase4-cleanup-verified.png)
 *Temporary accounts and rules removed, firewall back to the intended set.*
@@ -316,9 +330,33 @@ Then:
 - **Symptom:** Needed the long random admin password in winserver's browser, but host-to-VM paste did not work (no SPICE guest tools installed).
 - **Fix:** Clipboard works *within* the VM, so I SSH'd from winserver to the Wazuh box, printed the password there, and copied it inside winserver to paste into the browser.
 
+**SSH brute force could not reach the host (two firewalls, plus a typo)**
+- **Symptom:** hydra timed out with no connection, and `fail2ban-client` showed 0 failures — nothing reached sshd.
+- **Diagnosis:** two layers blocked it. OPNsense OPT2 needed a rule to allow the attacker to port 22, and the **host UFW** only allowed SSH from the LAN subnet. On top of that, my first UFW command had a typo — I allowed `10.0.20.10` (the server itself) instead of `10.0.30.10` (Kali).
+- **Fix:** opened OPT2 for `10.0.30.10 → :22`, fixed the UFW rule to the right source, and hydra's attempts then landed (and fail2ban banned Kali). **Lesson:** "0 failures" in fail2ban means the traffic never reached sshd — look upstream at the firewalls, and read your own rules carefully.
+
+**sqlmap reported "not injectable" on a page that is**
+- **Symptom:** `sqlmap` said all parameters were not injectable, even with a fresh cookie.
+- **Diagnosis:** the session cookie it was using returned the same (login) page for every payload, so sqlmap saw no true/false difference.
+- **Fix:** confirmed the vulnerability manually (`1' OR '1'='1` returned all users), which is the better evidence anyway, and used the manual UNION injection to dump the password hashes.
+
+**Stored XSS exploited but not alerted**
+- **Symptom:** the stored-XSS payload fired in the browser, but no Wazuh alert appeared.
+- **Diagnosis:** the payload was submitted in the POST body, and the Apache access log (what the agent reads) records only the request line, not the body.
+- **Fix:** used reflected XSS (GET, payload in the URL) to get a logged, detected event, and recorded the POST-body blind spot as a gap requiring body inspection / a WAF.
+
 ## Result and takeaway
 
-*(Write at the end: what Wazuh detected, how fast, what it missed, what I tuned, and what the firewall caught on its own.)*
+I ran seven controlled attacks from Kali and the defenses caught six of them, each with rule-level evidence:
+
+- **Port scan** — blocked at the firewall (only 80/443 reachable); the firewall log is the detector, and the server leaked no version even under nmap fingerprinting.
+- **SSH brute force** — reaching SSH took getting through two firewalls; once it landed, fail2ban banned the attacker after a handful of failures and Wazuh logged all nine.
+- **SQL injection** — exploited manually to dump every user's password hash; Wazuh flagged 213 injection attempts and caught the sqlmap barrage too.
+- **Reflected XSS** — detected in the access log; **stored XSS** was exploited but **not** detected (POST body), the one real gap.
+- **Windows failed logons** and **file tampering** — both detected in real time via the Windows Security log and the Phase 2 auditd rules.
+- **Nikto** — 8,216 requests in 7 seconds lit up the SIEM (`web_scan`/`recon`, high-severity alerts) while finding almost nothing, because the box is hardened.
+
+The main lessons: defense in depth is real — the perimeter and the host firewall each stopped the attacker independently; log-based detection sees GET payloads but misses POST bodies, which is why a WAF matters; and the hardening from Phase 2 held up under live attack, turning loud tools into little more than noise for the SIEM to catch. The highest-value tuning would be forwarding firewall logs to Wazuh, enabling realtime file-integrity monitoring on the web root, and adding request-body inspection.
 
 ## Limitations
 
