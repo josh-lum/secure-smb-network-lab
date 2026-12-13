@@ -296,7 +296,7 @@ Two runs of the copy produced the same hash (`612e7a01cb7d8a9b35c88821a992defb53
 ![Services verified](../screenshots/phase5-recovery-verified-2.png)
 *Apache, the Wazuh agent and UFW all active.*
 
-![Agent active](../screenshots/phase5-agent-active.png)
+![Agent active](../screenshots/phase5-agents-active.png)
 *The ubuntu-web agent reporting again after the restart.*
 
 ## 6. Post-incident review
