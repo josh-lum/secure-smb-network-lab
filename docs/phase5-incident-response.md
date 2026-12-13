@@ -9,7 +9,7 @@
 - [x] Incident response plan written (roles, severity levels, steps)
 - [x] Alerts from Phase 4 triaged and treated as one incident
 - [x] Evidence preserved with checksums
-- [ ] Timeline built from the logs (Phase 4 attack times to fill from Wazuh)
+- [x] Timeline built from the logs (UTC)
 - [x] Containment carried out and verified
 - [x] Eradication carried out and checked
 - [x] Clean backup taken, recovery time measured, recovery verified
@@ -104,10 +104,11 @@ sha256sum -c ~/incident-evidence/SHA256SUMS
 
 | Item | Collected from | When (UTC) | SHA-256 |
 |---|---|---|---|
-| `access.log` | `/var/log/apache2/access.log` | Dec 13, [confirm] | `240d5917b59c674ae982689fd9aa232e113b491b49f9ebd124a7cec97338ef27` |
-| `auth.log` | `/var/log/auth.log` | Dec 13, [confirm] | `72550af71bc7503c7da0b1a06fa95383de472df50f0093dfb61b21c3695d09d4` |
-| `guestbook-pre-eradication.sql` | DVWA database, `guestbook` table | Dec 13, ~07:00 | `8ef260f596442899b339150aa9dc8fb168c7def983a52586e6363b21a2bdd212` |
-| Wazuh alerts | Wazuh indexer (left in place, screenshot) | Dec 13, ~08:07 | n/a |
+| `access.log` | `/var/log/apache2/access.log` | Dec 13, 06:35:37 | `240d5917b59c674ae982689fd9aa232e113b491b49f9ebd124a7cec97338ef27` |
+| `auth.log` | `/var/log/auth.log` | Dec 13, 06:35:37 | `72550af71bc7503c7da0b1a06fa95383de472df50f0093dfb61b21c3695d09d4` |
+| `guestbook-pre-eradication.sql` | DVWA database, `guestbook` table | Dec 13, 06:58:49 | `8ef260f596442899b339150aa9dc8fb168c7def983a52586e6363b21a2bdd212` |
+| `SHA256SUMS` manifest | All three hashes, verified with `sha256sum -c` | Dec 13, 07:04:35 | n/a |
+| Wazuh alerts | Wazuh indexer (left in place, screenshots) | Dec 13, ~08:10 | n/a |
 | Firewall log | OPNsense Live View (screenshot) | Dec 13, 06:50 | n/a |
 
 ![Evidence hashes](../screenshots/phase5-evidence-hashes.png)
@@ -127,14 +128,16 @@ All times UTC. Phase 4 attack times come from Wazuh (dashboard shows Pacific, so
 |---|---|---|---|
 | Dec 12, before 07:13 | OPNsense log | Port scan from 10.0.30.10, all ports except 80/443 blocked (firewall only, no SIEM alert) | Reconnaissance |
 | Dec 12, 07:13:27 – 07:13:29 | Wazuh 5718 / 5710, auth.log | 10 SSH failures in 2 seconds ("denied user", "non-existent user"), then fail2ban ban | Brute force, failed |
-| Dec 12, 07:28:17 – [fill] | Wazuh 31103 / 31171, access.log | 220 SQL injection alerts (manual injection and sqlmap) | Credential store dumped |
-| Dec 12, [fill] | DVWA DB | Stored XSS payload saved twice (POST body, no alert) | Persistent malicious content |
-| Dec 12, 07:47:17 – ~07:47:25 | Wazuh 31151 / 31105 / 31154, access.log | Nikto: 8,216 requests in about 7 seconds; 847 "multiple 400 errors" and 500 XSS alerts | Automated web scan |
-| Dec 13, [confirm] | ubuntu-web | Logs copied and hashed | Evidence preserved |
+| Dec 12, 07:28:17 – ~07:33 | Wazuh 31103 / 31171, access.log | SQL injection alerts from the manual injection and sqlmap (220 SQLi alerts in total, including Nikto's later probes) | Credential store dumped |
+| Dec 12, 07:38:36 and 07:39:07 | access.log, DVWA DB | Two POSTs to `/dvwa/vulnerabilities/xss_s/` from 10.0.30.10 store the payload (POST body, no alert) | Persistent malicious content |
+| Dec 12, 07:42:35 | access.log | Reflected XSS: `<script>` in the URL of `/dvwa/vulnerabilities/xss_r/` | XSS confirmed in a second form |
+| Dec 12, 07:47:17 – 07:48:29 | Wazuh 31151 / 31105 / 31154 / 31103, access.log | Nikto: 8,216 requests; 847 "multiple 400 errors", 500 XSS and some SQLi alerts | Automated web scan |
+| Dec 13, 06:35:37 | ubuntu-web | `access.log` and `auth.log` copied and hashed | Evidence preserved |
 | Dec 13, before 06:47 | OPNsense | "IR containment – block attacker" rule added at top of OPT2, snapshot `ir-containment` | Containment |
 | Dec 13, 06:47 | Kali | nmap shows 80 and 443 `filtered` | Containment verified from attacker side |
 | Dec 13, 06:49 – 06:50 | OPNsense Live View | All traffic from 10.0.30.10 blocked by the IR rule | Containment verified at firewall |
-| Dec 13, ~07:08 | ubuntu-web | Stored XSS payload captured from database | Evidence preserved |
+| Dec 13, 06:58:49 | ubuntu-web | Guestbook table (stored XSS payload) dumped | Evidence preserved |
+| Dec 13, 07:04:35 | ubuntu-web | Guestbook hash added; all three hashes verified | Evidence integrity checked |
 | Dec 13, ~07:16 – 07:29 | ubuntu-web | Persistence sweep: clean. `.git` and `config.inc.php.bak` found exposed | Eradication scoping |
 | Dec 13, 07:39 | winserver | Apache block rule applied, both now 404 / 403 | Exposure fixed |
 | Dec 13, ~07:43 | ubuntu-web | DVWA database reset, guestbook clean | Eradication complete |
@@ -142,9 +145,9 @@ All times UTC. Phase 4 attack times come from Wazuh (dashboard shows Pacific, so
 | Dec 13, ~07:49 | winserver | ubuntu-web back on 443, under 25 s after start | Recovery |
 | Dec 13, 07:51 | winserver | 80/443 up, key-only SSH, services and agent active | Recovery verified |
 
-**Time to detect:** Wazuh alerted on the web attacks and SSH failures in real time (Phase 4 recorded each alert appearing as the attack ran). Nikto's first alert came at 07:47:17 and its first XSS alert 3 seconds later. The port scan was only visible in the firewall log.
+**Time to detect:** Wazuh alerted on the web attacks and SSH failures in real time (Phase 4 recorded each alert appearing as the attack ran). Nikto's first alert came at 07:47:17 and its first XSS alert 3 seconds later. Nikto's own run took about 7 seconds, but its alerts kept arriving until 07:48:29, likely because the agent works through a burst that large at a limited rate. The port scan was only visible in the firewall log.
 
-**The whole campaign took about 34 minutes** (07:13 to 07:47 UTC), and Wazuh raised 13,023 alerts on it.
+**The whole campaign took about 35 minutes** (07:13 to 07:48 UTC), and Wazuh raised 13,023 alerts on it.
 
 **Time to contain:** about a day from the first attack to the block rule. In a real incident this would be minutes, but here the attacks were run in Phase 4 and the response started in Phase 5. The number that matters is detection, which was immediate.
 
@@ -303,7 +306,7 @@ Two runs of the copy produced the same hash (`612e7a01cb7d8a9b35c88821a992defb53
 
 - **Root cause:** the web application (DVWA, deliberately set to low security) does not validate input, so SQL injection and stored XSS worked. The network design limited the damage: the attacker could only reach the two web ports, and could not reach SSH without temporary rules.
 - **What worked:**
-  - Wazuh alerted on the SQL injection, reflected XSS, Nikto and SSH failures in real time.
+  - Wazuh alerted on the SQL injection, Nikto and SSH failures in real time.
   - fail2ban and key-only SSH stopped the brute force, and the journal proves no login succeeded.
   - Network segmentation meant one firewall rule was enough to contain the attacker completely.
   - Hashing the evidence before touching the system kept the investigation clean.
@@ -353,6 +356,17 @@ Two runs of the copy produced the same hash (`612e7a01cb7d8a9b35c88821a992defb53
 **Wrong path tested on the first re-check**
 - **Symptom:** after the Apache fix, the `.bak` check returned 404, but I had typed `/dvwa/.git/config.inc.php.bak`, which would return 404 either way.
 - **Fix:** re-tested the real path, `/dvwa/config/config.inc.php.bak`: 403. Lesson: a passing test only counts if it tests the right thing.
+
+**Interrupted Wazuh agent reinstall after recovery**
+- **Symptom:** a Wazuh agent install command from my shell history ran on ubuntu-web after recovery (Dec 13, 07:55 UTC). I stopped it with Ctrl+C during setup, and dpkg reported `old wazuh-agent package postinst maintainer script subprocess was interrupted`, leaving the package half-configured.
+- **Fix:** finished the interrupted setup and restarted the agent, then checked the package state and the dashboard:
+  ```bash
+  sudo dpkg --configure -a
+  sudo systemctl restart wazuh-agent
+  dpkg -l wazuh-agent | tail -1      # should start with "ii"
+  systemctl is-active wazuh-agent
+  ```
+  The clean backup was taken at 07:45, before this, so it is not affected. **Lesson:** check before re-running a command from history on a production box.
 
 **Could not paste into the VMs**
 - **Symptom:** no clipboard between the host and the VMs.
