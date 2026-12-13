@@ -92,7 +92,7 @@ Network segmentation, firewall configuration, system hardening (CIS-aligned), vu
 
 ## Tools used
 
-KVM / virt-manager, OPNsense, Windows Server, Ubuntu Server, Kali Linux, Nmap, Nessus Essentials, Lynis, UFW, fail2ban, auditd, OpenSSL (internal CA), Wazuh, DVWA, Hydra, sqlmap, Nikto, MariaDB.
+KVM / virt-manager, OPNsense, Windows Server, Ubuntu Server, Kali Linux, Nmap, Nessus Essentials, Lynis, UFW, fail2ban, auditd, internal CA, Wazuh, DVWA, Hydra, sqlmap, Nikto, MariaDB.
 
 ## Repository structure
 
