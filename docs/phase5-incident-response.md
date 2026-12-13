@@ -114,9 +114,6 @@ sha256sum -c ~/incident-evidence/SHA256SUMS
 ![Evidence hashes](../screenshots/phase5-evidence-hashes.png)
 *Logs copied and hashed before any change.*
 
-![Evidence verified](../screenshots/phase5-evidence-verify.png)
-*The guestbook dump added to the manifest, and all three files still matching their hashes.*
-
 ![Stored XSS payload](../screenshots/phase5-xss-before.png)
 *The two stored XSS payloads (rows 2 and 3) in the DVWA database, captured before eradication.*
 
