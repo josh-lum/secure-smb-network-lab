@@ -71,7 +71,7 @@ The lab is split into three isolated zones behind one firewall, so an attacker w
 - **The firewall is the detector for reconnaissance.** Port scans never reach the host, so they only show in the firewall log, not in the SIEM.
 
 ### Incident response (Phase 5)
-- **One attacker, five stages, about 35 minutes:** port scan, SSH brute force, SQL injection, stored XSS and a Nikto scan, all from 10.0.30.10. Severity High: SQL injection dumped the app's password hashes, and stored XSS left malicious content on the site. The brute force failed (0 successful logins from the attacker), and the operating system was never compromised.
+- **One attacker across five stages:** port scan, SSH brute force, SQL injection, stored XSS and a Nikto scan, all from 10.0.30.10. Severity High: SQL injection dumped the app's password hashes, and stored XSS left malicious content on the site. The brute force failed (0 successful logins from the attacker), and the operating system was never compromised.
 - **Evidence first.** Logs and the stored payload were copied and SHA-256 hashed before anything changed, with a chain-of-custody record and a timeline in UTC.
 - **One firewall rule contained everything**, verified from both the firewall log and the attacker's side.
 - **The investigation found something the scans missed:** the server's `.git` folder and a config backup with database credentials were downloadable. Fixed with an Apache rule that blocks the whole class of files.
