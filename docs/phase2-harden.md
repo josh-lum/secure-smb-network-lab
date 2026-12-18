@@ -131,7 +131,7 @@ netsh interface ip set dns "Ethernet" static 10.0.10.1
 - Account lockout: threshold 5 attempts, 15-minute lockout, set in the Local Security Policy console (`secpol.msc`), because `net accounts` cannot set lockout options on this version
 - Windows Firewall enabled on the Domain, Private and Public profiles
 
-**Not done (deliberately):** promoting the server to a domain controller and applying Group Policy. That work takes the most time and nothing in Phases 3 and 4 depends on it, so it moves to a separate Active Directory lab. The hardening above uses the same ideas (password length, lockout, firewall) through local policy instead of Group Policy.
+**Not done (deliberately):** promoting the server to a domain controller and applying Group Policy. This takes the most time and nothing in Phases 3 and 4 depends on it, so I'm moving it to a separate Active Directory lab in the future. The hardening above uses the same ideas (password length, lockout, firewall) through local policy instead of Group Policy.
 
 **Credentials:** passwords go in a password manager, never in the repo, chat or screenshots.
 
