@@ -189,9 +189,6 @@ dumped every username and its **MD5 password hash** straight into the page — a
 
 **Evidence:**
 
-![SQL injection returning all users](../screenshots/phase4-attack3-sqli.png)
-*In DVWA: `1' OR '1'='1` returns all five users instead of one.*
-
 ![SQL injection dumping password hashes](../screenshots/phase4-attack3-dump.png)
 *The UNION injection dumps every username and MD5 password hash.*
 
