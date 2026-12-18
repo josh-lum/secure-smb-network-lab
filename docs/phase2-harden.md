@@ -27,15 +27,13 @@
 | kali-attacker | Kali Linux 2026.3 | Attacker | 10.0.30.10 | Used for before and after scans |
 
 
-## 1. Housekeeping and backups
+## 1. Backups
 
-Every later step can break something, so backups came first.
+All following steps can break something, so backups need to be made.
 
 - OPNsense snapshot `phase2-start` taken from the running VM.
 - ubuntu-web and kali-attacker shut down and their qcow2 files copied (sparse copies, so they use far less than their virtual size).
-- Phase 1 loose ends: rule list screenshots, network diagram and sanitized OPNsense config export are tracked in the Phase 1 write-up.
 
-**Rule for the whole phase:** back up before each major change.
 
 ## 2. Baseline ("before")
 
