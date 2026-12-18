@@ -398,9 +398,9 @@ The main lessons: defense in depth is real — the perimeter and the host firewa
 - Everything runs on one laptop, so timing and volume are not like a real network.
 - The attacks are single, deliberate, noisy actions. Real attackers are quieter and slower, and would try to evade these same detections.
 - Wazuh's default rules were used with little tuning, so some alerts are noisy and some real activity may be missed.
-- A missed alert in the lab is a finding, not a failure, and I record it as one.
+- A missed alert in the lab is a big finding not necessarily a failure.
 - The attacks only cover the exposed web service and local accounts. There is no domain, phishing, or lateral movement in scope.
 
 ## Next: Phase 5, Incident Response
 
-Pick one attack from this phase (the SSH brute force is a good one) and handle it end to end: confirm it, preserve the evidence, contain it at the firewall, recover from backup, and write the report.
+Pick one attack from this phase and handle it end to end: confirm it, preserve the evidence, contain it at the firewall, recover from backup, and write the report.
