@@ -210,13 +210,6 @@ net user labtest P@ssw0rdReal1 /add
 
 **Note / tuning finding:** only 2 failures registered before the account lockout and connection limits stopped the rest, so the higher-level "multiple authentication failures" correlation rule (Level 12+) did not fire. A production tuning step would be a correlation rule for N failed logons in a short window.
 
-**Evidence:**
-
-![Wazuh Windows authentication failures](../screenshots/phase4-attack4-wazuh.png)
-*In Wazuh: the Authentication-failure tile and the Windows alert groups.*
-
-![Rule 60122 with compliance mapping](../screenshots/phase4-attack4-events.png)
-*Rule 60122 "Logon Failure," Level 5, matching Event 4625, with its PCI DSS / NIST 800-53 / MITRE mappings.*
 
 **Cleanup:** `net user labtest /delete`.
 
