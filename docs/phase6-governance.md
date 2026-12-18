@@ -200,10 +200,9 @@ Roughly **two hours a month** of IT time: apply and check patches (30 minutes), 
 
 | Item | Type | Status |
 |---|---|---|
-| Add Wazuh to the network diagram | Doing | Done (in the design canvas) |
-| Export both diagrams: `Network-diagram.png` (through Phase 4) and `Network-diagram-phase5.png` (after Phase 5) | Doing | [ ] |
-| Rename `screenshots/phasee4-attack4-rule.png` and fix its link | Doing | [ ] |
-| Remove the stray `screenshots/phase4-attack-detect.md` | Doing | [ ] |
+| Add Wazuh to the network diagram | Complete | [x] |
+| Export both diagrams: `Network-diagram.png` (through Phase 4) and `Network-diagram-phase5.png` (after Phase 5) | Complete | [x] |
+| Rename `screenshots/phasee4-attack4-rule.png` and fix its link | Complete | [x] |
 | Correct Phase 4's claim that brute-force rule 5712 fired (Phase 5 shows only level-5 rules 5710 and 5718) | Writing | [ ] |
 | Upload the Phase 5 screenshots | Doing | [ ] |
 | Check every image link in every doc resolves (case-sensitive) | Doing | [ ] |
@@ -221,15 +220,12 @@ No system changes in this phase. Keep a final copy of the lab and the documentat
 | Final lab state | Shut down, copy each VM's qcow2 (`<vm>-final.qcow2`), record SHA-256 | [ ] |
 | Sanitized OPNsense config | `configs/` folder | [ ] |
 
-## Problems and fixes
-
-*Filled in as problems come up during the phase.*
 
 ## Result and takeaway
 
-The risk register shows that the lab's technical defenses are mostly sound: segmentation, hardening and monitoring held up under attack, and recovery is fast. The three High risks are a deliberately vulnerable app (accepted because this is a lab), backups, and people. Two of those three are about process and behavior, not technology.
+The risk register shows that the lab's technical defenses are mostly sound: segmentation, hardening and monitoring held up under attack, and recovery is fast. The three High risks are a deliberately vulnerable app, backups, and people. Two of those three are about process and behavior, not technology.
 
-The main lesson of this phase is the gap between "having a control" and "the control working when you need it". The plan in Phase 5 said "recover from backup", and a backup existed, but nobody had checked its age, and using it would have switched off monitoring without any warning. Governance work is what catches that: writing down the target (an RPO of 24 hours), comparing it to the real number (3 days), and giving the gap an owner.
+The main lesson of this phase is the gap between "having a control" and "the control working when you need it". The plan in Phase 5 said "recover from backup", and a backup existed but it was outdated and using it would have switched off monitoring without any warning. Governance work is what catches that: writing down the target (an RPO of 24 hours), comparing it to the real number (3 days), and giving the gap an owner.
 
 ## Limitations
 
@@ -237,7 +233,6 @@ The main lesson of this phase is the gap between "having a control" and "the con
 - A one-laptop lab cannot represent a real business's asset list, its people or its budget.
 - The recovery targets are my assumption, not the owner's decision.
 - Compliance mapping shows alignment with a framework, not certification against it.
-- The policies have not been tested against real staff, so their wording may not survive contact with how people actually work.
 
 ## Next: Polish and presentation
 
