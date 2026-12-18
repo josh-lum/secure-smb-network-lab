@@ -140,15 +140,6 @@ A block is only counted as proven when the firewall log shows the entry with my 
 ![Kali port 443 scan](../screenshots/phase1-kali-nmap-443-closed.png)
 *Port 443 on the web server reports `closed`: the firewall let the probe through and the host answered.*
 
-## 7. Backups
-
-| Item | Method | Status |
-|---|---|---|
-| opnsense | libvirt snapshot `opnsense-gui-configured` | Done |
-| winserver-dc | Shut down, copy qcow2 (`winserver-clean-network.qcow2`) | Done |
-| ubuntu-web | Shut down, copy qcow2 | [ ] |
-| kali-attacker | Shut down, copy qcow2 | [ ] |
-| OPNsense config | Sanitized export in `configs/` | [ ] |
 
 ## Problems and fixes
 
