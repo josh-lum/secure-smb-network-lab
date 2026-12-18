@@ -325,9 +325,6 @@ In OPNsense, deleted the temporary OPT2 "TEMP brute-force test" rule (port 22) a
 
 **Verify:** key-only SSH is back (password login off), the attacker zone can no longer reach port 22, UFW no longer allows `10.0.30.10`, the serial console is disabled again, and no temporary accounts remain.
 
-![Cleanup verified](../screenshots/phase4-cleanup-verified.png)
-*Temporary accounts and rules removed, firewall back to the intended set.*
-
 ## Backups
 
 | Item | Method | Status |
