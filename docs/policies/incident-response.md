@@ -32,14 +32,14 @@
 
 ## Rules
 
-- Record times in **UTC**, and note the time zone of every source.
+- Record times and note the time zone of every source.
 - Do not "clean up" before evidence is preserved.
 - Do not talk about an incident outside the business until the owner agrees. If personal data may be involved, the owner checks the legal duty to notify.
 - Containment rules stay in place until the review is closed.
 
 ## How it is checked
 
-- One exercise a year: a simulated incident run end to end. *(Phase 5 was the first: a five-stage attack, contained with one firewall rule, recovered with a measured RTO.)*
+- Have exercises every year: a simulated incident run end to end. *(Phase 5 was the first: a five-stage attack, contained with one firewall rule, recovered with a measured RTO.)*
 - Each real incident ends with a written review.
 
 **Review:** yearly, and after every High incident. **Owner:** IT, approved by the business owner.
